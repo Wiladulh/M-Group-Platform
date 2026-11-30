@@ -1,0 +1,42 @@
+{% extends "admin/base_admin.html" %}
+{% block content %}
+{% if is_active %}<meta http-equiv="refresh" content="2">{% endif %}
+<div class="mb-6">
+  <h1 class="text-2xl font-semibold">Sesi Binding Kartu</h1>
+  <p class="mt-1 text-sm text-slate-500">{{ member.full_name if member else "-" }} · Cashier {{ device.name if device else "-" }}</p>
+</div>
+
+<section class="mb-6 rounded-xl border border-slate-200 bg-white p-6">
+  <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+    <div><dt class="text-slate-500">Mode</dt><dd>{{ row.mode }}</dd></div>
+    <div><dt class="text-slate-500">Status</dt><dd><strong>{{ row.state }}</strong></dd></div>
+    <div><dt class="text-slate-500">Kartu terbaca</dt><dd class="font-mono">{{ uid_masked or "-" }}</dd></div>
+    <div><dt class="text-slate-500">Alasan gagal</dt><dd>{{ row.failure_reason or "-" }}</dd></div>
+  </dl>
+
+  {% if row.state == "WAITING_DEVICE" %}
+    <p class="mt-4 text-sm">Menunggu Cashier menerima perintah. Jika Cashier offline, sesi akan dilanjutkan saat Cashier kembali online.</p>
+  {% elif row.state == "WAITING_CARD" %}
+    <p class="mt-4 text-sm">Minta member menempelkan kartu pada Cashier.</p>
+  {% elif row.state in ["WAITING_PIN", "CONFIRM_PIN"] %}
+    <p class="mt-4 text-sm">Member sedang membuat PIN di keypad Cashier. Admin tidak mengisi PIN.</p>
+  {% elif row.state == "DONE" %}
+    <p class="mt-4 text-sm text-green-700">Kartu berhasil diikat ke member.</p>
+  {% elif row.state == "EXPIRED" %}
+    <p class="mt-4 text-sm">Sesi kedaluwarsa. Mulai ulang dari halaman kartu member.</p>
+  {% elif row.state == "CANCELLED" %}
+    <p class="mt-4 text-sm">Sesi dibatalkan.</p>
+  {% endif %}
+
+  {% if is_active %}
+  <form method="post" action="/admin/bind-sessions/{{ row.session_uuid }}/cancel" class="mt-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium">Batalkan</button>
+  </form>
+  {% endif %}
+
+  {% if member %}
+  <a href="/admin/members/{{ member.id }}/card" class="mt-4 inline-block text-sm underline">Kembali ke Kelola Kartu</a>
+  {% endif %}
+</section>
+{% endblock %}

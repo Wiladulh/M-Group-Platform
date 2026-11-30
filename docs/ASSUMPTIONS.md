@@ -263,3 +263,10 @@
 - Export membaca semua baris yang cocok filter, tanpa batas 200 baris. Ukuran file tidak dibatasi pada fase ini.
 - Nama file memakai waktu WIB: `top-up-YYYYMMDD-HHMM.csv` dan `transaksi-YYYYMMDD-HHMM.xlsx`.
 - Kolom arah di export transaksi ditulis `Debit` atau `Kredit`, dan jumlah selalu positif, agar mudah dijumlahkan di spreadsheet.
+
+## Tools (P15-a)
+- Spec §5 tidak menentukan NIK seed. Seed memakai NIK sintetis 16 digit (`3275` + indeks), bukan identitas nyata.
+- Saldo seed diisi lewat top-up, bukan `initial_balance`, karena `create_member` menulis saldo langsung tanpa baris ledger.
+- `device_simulator.py` memakai paket `websockets` yang sudah tersedia dari `uvicorn[standard]`; tidak ada dependensi baru.
+- Lokasi marker backup: `BACKUP_DIR/last_backup.json` (spec tidak menyebut path). Halaman System Information harus membaca path yang sama.
+- Kunci perangkat tidak pernah diterima dari argumen CLI, hanya dari env `DEVICE_KEY`, agar tidak tersimpan di riwayat shell.

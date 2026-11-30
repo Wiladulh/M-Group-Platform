@@ -110,3 +110,15 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - XLSX: satu sheet, header tebal dan dibekukan, kolom jumlah berformat `"Rp "#,##0`.
 - Tombol CSV dan XLSX di halaman Top Up dan Transaksi mempertahankan filter aktif.
 - Test: 4 test baru di `tests/test_exports.py`.
+
+## P15-a — Tools: seed, device simulator, backup (branch `feat/tools-seed-simulator`)
+
+- `tools/seed_data.py`: memanggil `seed-minimal` (admin dari env, 3 perangkat CSH-001, VND-001, VND-002), lalu 10 produk dan 20 member. Saldo diisi lewat `AdminTopupService` (dua top-up per member, 40 total), sehingga ledger tetap konsisten. Jalankan ulang aman: baris yang sudah ada dilewati.
+- Diverifikasi: database SQLite sementara, migrasi head, seed dua kali (run kedua: 0 produk, 0 member baru), `verify-ledger` OK untuk 20 member.
+- `tools/device_simulator.py`: subperintah `heartbeat`, `ws`, `reconnect`. Kunci perangkat dibaca dari env `DEVICE_KEY`, bukan argumen.
+  - Diverifikasi terhadap uvicorn lokal: heartbeat HTTP 200, WebSocket hello_ok, putus-sambung 3/3 berhasil, kunci salah ditolak 401.
+  - Belum diverifikasi: alur binding end-to-end (`--scan-uid` menjawab `bind.start`). Kodenya ada, tetapi belum diuji karena butuh sesi bind dari WebUI.
+  - Belum ada: skenario offline, sinkronisasi katalog, dan shortfall. Bergantung pada endpoint vending yang belum dibuat.
+- `tools/backup.sh`: salinan SQLite memakai API backup (aman saat WAL), `PRAGMA integrity_check` pada salinan, salin `MEDIA_DIR`, tulis marker `BACKUP_DIR/last_backup.json`, dan retensi `KEEP` (default 14).
+  - Diverifikasi: backup 266 KB dengan integrity ok, marker tertulis.
+- Belum: System Information belum membaca marker backup (halaman belum dibuat).

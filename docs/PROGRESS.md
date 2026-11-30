@@ -122,3 +122,11 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - `tools/backup.sh`: salinan SQLite memakai API backup (aman saat WAL), `PRAGMA integrity_check` pada salinan, salin `MEDIA_DIR`, tulis marker `BACKUP_DIR/last_backup.json`, dan retensi `KEEP` (default 14).
   - Diverifikasi: backup 266 KB dengan integrity ok, marker tertulis.
 - Belum: System Information belum membaca marker backup (halaman belum dibuat).
+
+## P15-b — Endpoint vending (branch `feat/vending-api`)
+
+- `GET /api/v1/vending/catalog`, `POST /api/v1/vending/payments`, `POST /api/v1/vending/payments/{txn_uuid}/dispense-result`, `GET /api/v1/media/products/{file}`.
+- Pembayaran memakai `PaymentService` yang sama untuk PIN, cek clock, dan `assert_can_spend_online`. Debit lewat `_debit_internal`, lalu status `PENDING_DISPENSE`.
+- Dispense `ok` menyelesaikan transaksi dan mengurangi stok (tidak pernah di bawah nol). Dispense `failed` memakai `fail_pending_dispense`, sehingga refund penuh tercatat.
+- Diuji: 12 tes baru di `tests/test_vending_api.py`. Suite penuh: 327 lulus, coverage 89,86%.
+- Belum: `catalog.changed` via WS belum dikirim, dan versi katalog masih 0 karena halaman admin Vending (edit produk dan slot) belum dibuat. Pengurangan stok untuk transaksi offline yang tersinkron tidak diubah di sini.

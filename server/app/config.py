@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     enable_api_docs: bool = True
     alert_webhook_url: str = ""
     database_url: str = "sqlite:///./mgroup.db"
+    media_dir: str = "./media"
 
     session_cookie_name: str = "mg_admin_session"
     session_idle_minutes: int = 1440

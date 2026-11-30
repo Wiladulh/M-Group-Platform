@@ -246,3 +246,8 @@
 - Admin memilih Cashier online dari daftar; Cashier offline tidak ditampilkan dan ditolak jika dikirim paksa.
 - Alasan nonaktif memakai nilai baku `lost`, `damaged`, `other`, sesuai label di WebUI.
 - Buka kunci memakai status `ACTIVE` dari kartu `LOCKED`, bukan endpoint terpisah, agar satu aturan transisi berlaku.
+
+## P14-f — Koreksi Saldo
+- Koreksi memakai helper internal ledger (`_debit_internal` / `_credit_internal`) di dalam transaksi route, karena `LedgerService.debit/credit` membuka transaksi sendiri dan akan bentrok dengan query yang sudah berjalan.
+- Nominal dari form menerima titik sebagai pemisah ribuan (`5.000` menjadi `5000`).
+- Konfirmasi memakai dialog `confirm()` browser, bukan modal HTMX, untuk menjaga sederhana.

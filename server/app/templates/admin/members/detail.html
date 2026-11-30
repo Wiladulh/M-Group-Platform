@@ -110,6 +110,23 @@
     <div><dt class="text-slate-500">Total top-up</dt><dd>Rp {{ "{:,}".format(s.total_topup).replace(",", ".") }}</dd></div>
     <div><dt class="text-slate-500">Total pemakaian</dt><dd>Rp {{ "{:,}".format(s.total_spending).replace(",", ".") }}</dd></div>
   </dl>
+  <form method="post" action="/admin/members/{{ m.id }}/adjust" class="mt-6 flex flex-wrap items-end gap-2 border-t border-slate-200 pt-4"
+        onsubmit="return confirm('Yakin melakukan koreksi saldo ini? Tindakan ini dicatat di riwayat.');">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="text-sm">Arah
+      <select name="direction" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2">
+        <option value="add">Tambah</option>
+        <option value="subtract">Kurangi</option>
+      </select>
+    </label>
+    <label class="text-sm">Nominal (Rp)
+      <input name="amount" inputmode="numeric" required class="mt-1 block w-40 rounded-lg border border-slate-300 px-3 py-2">
+    </label>
+    <label class="text-sm">Alasan (wajib)
+      <input name="reason" required minlength="3" maxlength="200" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2">
+    </label>
+    <button class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white">Koreksi Saldo</button>
+  </form>
 </section>
 
 <section class="mb-6 rounded-xl border border-slate-200 bg-white p-6">

@@ -86,3 +86,11 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Setiap perubahan status kartu menaikkan versi cache member dan dicatat di audit `CARD_STATUS_CHANGED` dengan UID yang dimasking.
 - Test: 9 test baru di `tests/test_web_cards.py`. Total 296 passed, coverage ~89,7%, ruff clean.
 - Belum: tampilan PIN status "Terkunci" memakai status kartu `LOCKED` saja; push WS `cache.invalidate` belum dikirim saat kartu dinonaktifkan (saat ini hanya versi cache yang dinaikkan).
+
+## P14-f — Koreksi Saldo (branch `feat/balance-adjustment`)
+
+- Route baru: `POST /admin/members/{id}/adjust` (arah tambah atau kurangi, nominal, alasan wajib). Form ada di bagian C halaman detail, dengan konfirmasi sebelum kirim.
+- Setiap koreksi menjadi baris `transactions` bertipe `ADJUSTMENT`, `source=ADMIN`, `device_id` NULL, `performed_by=ADMIN`, dan `txn_uuid` dibuat server. Alasan disimpan di kolom `note`.
+- Pengurangan yang membuat saldo negatif ditolak dengan `INSUFFICIENT_BALANCE` dan saldo tidak berubah.
+- Allowance dihitung ulang lewat helper ledger. Versi cache member dinaikkan, dan audit `BALANCE_ADJUSTED` mencatat saldo sebelum dan sesudah.
+- Test: 5 test baru di `tests/test_balance_adjustment.py`.

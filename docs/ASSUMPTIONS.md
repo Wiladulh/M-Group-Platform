@@ -258,3 +258,8 @@
 - Agregasi debit dan kredit memakai `iif` SQLite, sesuai database yang dipakai.
 - Pencarian member di form top-up memakai submit form biasa, bukan dropdown live HTMX, agar tidak menambah dependensi JS di tahap ini.
 - Sidebar disamakan dengan spec 14.3. Menu Cards, Products, Devices, dan Sessions dihapus dari sidebar; Cards diakses dari detail member, dan Sessions dari Settings.
+
+## P14-h — Export
+- Export membaca semua baris yang cocok filter, tanpa batas 200 baris. Ukuran file tidak dibatasi pada fase ini.
+- Nama file memakai waktu WIB: `top-up-YYYYMMDD-HHMM.csv` dan `transaksi-YYYYMMDD-HHMM.xlsx`.
+- Kolom arah di export transaksi ditulis `Debit` atau `Kredit`, dan jumlah selalu positif, agar mudah dijumlahkan di spreadsheet.

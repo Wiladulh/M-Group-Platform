@@ -103,6 +103,7 @@ def list_topups(
     q: str | None = None,
     source: str | None = None,
     status: str | None = None,
+    limit: int | None = 200,
 ) -> dict:
     """Top-up list rows plus summary: count and total of COMPLETED rows in the filter."""
     start, end = naive_utc_range(period, date_from, date_to)
@@ -121,7 +122,7 @@ def list_topups(
         .outerjoin(Device, Device.id == TopUpRequest.device_id)
         .where(*conditions)
         .order_by(TopUpRequest.id.desc())
-        .limit(200)
+        .limit(limit)
     ).all()
     count, total = session.execute(
         select(
@@ -148,6 +149,7 @@ def list_topups(
                 "member_code": member.member_code,
                 "member_name": member.full_name,
                 "amount": rp(topup.amount),
+                "amount_raw": topup.amount,
                 "by": by,
                 "source": source_label,
                 "status": TOPUP_STATUS_LABELS.get(topup.status, topup.status),
@@ -158,7 +160,7 @@ def list_topups(
         "items": items,
         "count": int(count or 0),
         "total": rp(total),
-        "truncated": len(rows) >= 200,
+        "truncated": limit is not None and len(rows) >= limit,
     }
 
 
@@ -173,6 +175,7 @@ def list_transactions(
     type_: str | None = None,
     source: str | None = None,
     status: str | None = None,
+    limit: int | None = 200,
 ) -> dict:
     """Ledger list rows plus summary of COMPLETED rows: count, total debit, total credit."""
     start, end = naive_utc_range(period, date_from, date_to)
@@ -199,7 +202,7 @@ def list_transactions(
         .outerjoin(Device, Device.id == Transaction.device_id)
         .where(*conditions)
         .order_by(Transaction.id.desc())
-        .limit(200)
+        .limit(limit)
     ).all()
     totals = session.execute(
         select(
@@ -234,7 +237,9 @@ def list_transactions(
                 "type": TXN_TYPE_LABELS.get(txn.type, txn.type),
                 "device": device_label,
                 "amount": f"{sign}{rp(txn.amount)}",
+                "amount_raw": txn.amount,
                 "direction": txn.direction,
+                "member_uid": member.member_code,
                 "status": TXN_STATUS_LABELS.get(txn.status, txn.status),
                 "source": TXN_SOURCE_LABELS.get(txn.source, txn.source),
             }
@@ -245,7 +250,7 @@ def list_transactions(
         "count": int(count or 0),
         "debit": rp(debit),
         "credit": rp(credit),
-        "truncated": len(rows) >= 200,
+        "truncated": limit is not None and len(rows) >= limit,
     }
 
 

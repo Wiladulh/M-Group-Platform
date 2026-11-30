@@ -102,3 +102,11 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Menu sidebar disamakan dengan spec 14.3: Dashboard, Member, Top Up, Transactions, Cashier, Vending, Reports, Settings. Halaman Cashier, Vending, dan Reports belum ada dan akan menjadi 404 sampai P15.
 - Test: 10 test baru di `tests/test_admin_ledger_pages.py`. Total 311 passed, ruff bersih.
 - Belum: export CSV dan XLSX (14.9 dan 14.8), pencarian live dengan HTMX (saat ini pencarian member lewat submit form), dan detail top-up dengan informasi operator untuk sumber Cashier.
+
+## P14-h — Export CSV dan XLSX (branch `feat/exports-and-tools`)
+
+- Route: `GET /admin/topups/export?format=csv|xlsx` dan `GET /admin/transactions/export?format=csv|xlsx`. Filter sama dengan halaman daftar, tanpa batas 200 baris.
+- CSV: UTF-8 dengan BOM, pemisah koma, header Bahasa Indonesia, angka mentah tanpa pemisah ribuan.
+- XLSX: satu sheet, header tebal dan dibekukan, kolom jumlah berformat `"Rp "#,##0`.
+- Tombol CSV dan XLSX di halaman Top Up dan Transaksi mempertahankan filter aktif.
+- Test: 4 test baru di `tests/test_exports.py`.

@@ -24,7 +24,7 @@ sys.path.insert(0, str(SERVER_DIR))
 
 from app.cli import seed_minimal
 from app.db import SessionLocal
-from app.models import AdminUser, Member, Product
+from app.models import AdminUser, Device, Member, Product, VendingSlot
 from app.schemas.member import MemberCreateForm
 from app.services.admin_topup import AdminTopupService
 from app.services.members import create_member
@@ -81,6 +81,54 @@ def seed_products(session_factory=SessionLocal) -> int:
     return created
 
 
+def seed_vending_slots(
+    session_factory=SessionLocal, stock: int = 8, capacity: int = 10
+) -> int:
+    """Fill each vending device's slots 1..slot_count with products.
+
+    VND-001 gets the first half of PRODUCTS and VND-002 the second half, so a
+    catalog read shows distinct products per device. Existing slots are left alone.
+    """
+    created = 0
+    with session_factory() as session:
+        vendings = session.scalars(
+            select(Device).where(Device.type == "vending").order_by(Device.device_id)
+        ).all()
+        if not vendings:
+            raise RuntimeError(
+                "Run seed_minimal before seed_vending_slots: no vending device exists."
+            )
+        skus = [sku for sku, _, _ in PRODUCTS]
+        half = max(1, len(skus) // max(1, len(vendings)))
+        for device_index, device in enumerate(vendings):
+            device_skus = skus[device_index * half : (device_index + 1) * half] or skus
+            for slot_no in range(1, (device.slot_count or 0) + 1):
+                sku = device_skus[(slot_no - 1) % len(device_skus)]
+                exists = session.scalar(
+                    select(VendingSlot.id).where(
+                        VendingSlot.device_id == device.id,
+                        VendingSlot.slot_no == slot_no,
+                    )
+                )
+                if exists is not None:
+                    continue
+                product_id = session.scalar(
+                    select(Product.id).where(Product.sku == sku)
+                )
+                session.add(
+                    VendingSlot(
+                        device_id=device.id,
+                        slot_no=slot_no,
+                        product_id=product_id,
+                        stock=stock,
+                        capacity=capacity,
+                    )
+                )
+                created += 1
+        session.commit()
+    return created
+
+
 def seed_members(session_factory=SessionLocal, topups_per_member: int = 2) -> int:
     """Create members that do not yet exist and fund them via top-ups.
 
@@ -132,8 +180,11 @@ def main() -> int:
     if seed_minimal(environ=env) != 0:
         return 2
     products = seed_products()
+    slots = seed_vending_slots()
     members = seed_members()
-    print(f"seed-data complete: {products} product(s), {members} member(s) created.")
+    print(
+        f"seed-data complete: {products} product(s), {slots} vending slot(s), {members} member(s) created."
+    )
     print("Development database only; do not run against production.")
     return 0
 

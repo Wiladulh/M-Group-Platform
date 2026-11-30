@@ -130,3 +130,9 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Dispense `ok` menyelesaikan transaksi dan mengurangi stok (tidak pernah di bawah nol). Dispense `failed` memakai `fail_pending_dispense`, sehingga refund penuh tercatat.
 - Diuji: 12 tes baru di `tests/test_vending_api.py`. Suite penuh: 327 lulus, coverage 89,86%.
 - Belum: `catalog.changed` via WS belum dikirim, dan versi katalog masih 0 karena halaman admin Vending (edit produk dan slot) belum dibuat. Pengurangan stok untuk transaksi offline yang tersinkron tidak diubah di sini.
+
+## P15-c — Seed slot vending (branch `feat/seed-vending-slots`)
+
+- `tools/seed_data.py` kini membuat `vending_slots`: slot 1..`slot_count` setiap perangkat vending, diisi produk. VND-001 mendapat SKU-001..005 dan VND-002 mendapat SKU-006..010, stok 8, kapasitas 10.
+- Idempotent: menjalankan ulang tidak membuat duplikat.
+- Diuji: 2 tes baru (`tests/test_seed_data.py`), suite penuh 329 lulus. Diverifikasi juga di database baru: 10 slot, dan run kedua tidak menambah apa pun.

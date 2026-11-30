@@ -278,3 +278,7 @@
 - `items_json` transaksi vending menyimpan `slot_no`, `product_id`, `product_name`, dan `sku` untuk audit dan tampilan.
 - Endpoint vending menolak perangkat bertipe Cashier dengan 403 `VALIDATION_ERROR`, karena spec tidak menentukan kode khusus untuk ini.
 - Folder media dibaca dari `MEDIA_DIR` (default `./media`), dengan subfolder `products/`.
+
+## Seed slot (P15-c)
+- Seed membagi produk per perangkat vending secara berurutan (setengah pertama untuk VND-001, sisanya VND-002). Ini hanya data pengembangan, bukan konfigurasi produksi.
+- Stok awal seed 8 dan kapasitas 10. Nilai ini hanya untuk uji, tidak dari spec.

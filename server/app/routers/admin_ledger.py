@@ -1,10 +1,11 @@
 """Admin WebUI: top-up (spec 14.8) and transactions (spec 14.9) pages."""
 
 import uuid
+from datetime import datetime
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,6 +22,7 @@ from app.services.admin_views import (
     TXN_SOURCE_LABELS,
     TXN_STATUS_LABELS,
     TXN_TYPE_LABELS,
+    WIB,
     list_topups,
     list_transactions,
     parse_date,
@@ -30,6 +32,7 @@ from app.services.admin_views import (
     topup_detail,
     transaction_detail,
 )
+from app.services.exports import build_csv, build_xlsx
 
 router = APIRouter(tags=["admin-ledger"])
 
@@ -71,6 +74,7 @@ def topup_list(request: Request, user=Depends(require_admin), db: Session = Depe
             data=data,
             periods=PERIODS,
             filters={**f, "source": source, "status": status},
+            qs=request.url.query,
             sources=TOPUP_SOURCE_LABELS,
             statuses=TOPUP_STATUS_LABELS,
         ),
@@ -173,6 +177,121 @@ def topup_submit(
     )
 
 
+def _export_response(fmt: str, base_name: str, headers, rows, money_columns, sheet: str):
+    """Return a CSV or XLSX attachment for the given rows."""
+    stamp = datetime.now(WIB).strftime("%Y%m%d-%H%M")
+    if fmt == "csv":
+        return Response(
+            content=build_csv(headers, rows),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{base_name}-{stamp}.csv"'},
+        )
+    if fmt == "xlsx":
+        return Response(
+            content=build_xlsx(sheet, headers, rows, money_columns),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="{base_name}-{stamp}.xlsx"'},
+        )
+    raise HTTPException(status_code=400, detail="Format harus csv atau xlsx")
+
+
+@router.get("/admin/topups/export")
+def topup_export(
+    request: Request,
+    format: str = "csv",  # noqa: A002
+    user=Depends(require_admin),  # noqa: B008
+    db: Session = Depends(get_session),  # noqa: B008
+):
+    """Export the filtered top-up list (no 200-row cap) as CSV or XLSX."""
+    f = _filters(request)
+    data = list_topups(
+        db,
+        **f,
+        source=request.query_params.get("source", ""),
+        status=request.query_params.get("status", ""),
+        limit=None,
+    )
+    headers = [
+        "No",
+        "ID Top-up",
+        "Waktu (WIB)",
+        "Member UID",
+        "Nama Member",
+        "Jumlah (Rp)",
+        "Sumber",
+        "Diproses oleh",
+        "Status",
+    ]
+    rows = [
+        [
+            i + 1,
+            r["ref"],
+            r["when"],
+            r["member_code"],
+            r["member_name"],
+            r["amount_raw"],
+            r["source"],
+            r["by"],
+            r["status"],
+        ]
+        for i, r in enumerate(data["items"])
+    ]
+    return _export_response(format, "top-up", headers, rows, money_columns=(5,), sheet="Top Up")
+
+
+@router.get("/admin/transactions/export")
+def transaction_export(
+    request: Request,
+    format: str = "csv",  # noqa: A002
+    user=Depends(require_admin),  # noqa: B008
+    db: Session = Depends(get_session),  # noqa: B008
+):
+    """Export the filtered ledger list (no 200-row cap) as CSV or XLSX."""
+    f = _filters(request)
+    qp = request.query_params
+    data = list_transactions(
+        db,
+        **f,
+        ref=qp.get("ref", ""),
+        type_=qp.get("type", ""),
+        source=qp.get("source", ""),
+        status=qp.get("status", ""),
+        limit=None,
+    )
+    headers = [
+        "No",
+        "ID Transaksi",
+        "Waktu (WIB)",
+        "Member UID",
+        "Nama Member",
+        "Jenis",
+        "Perangkat",
+        "Arah",
+        "Jumlah (Rp)",
+        "Status",
+        "Sumber",
+    ]
+    rows = [
+        [
+            i + 1,
+            r["ref"],
+            r["when"],
+            r["member_code"],
+            r["member_name"],
+            r["type"],
+            r["device"],
+            "Debit" if r["direction"] == "DEBIT" else "Kredit",
+            r["amount_raw"],
+            r["status"],
+            r["source"],
+        ]
+        for i, r in enumerate(data["items"])
+    ]
+    return _export_response(
+        format, "transaksi", headers, rows, money_columns=(8,), sheet="Transaksi"
+    )
+
+
 @router.get("/admin/topups/{topup_ref}")
 def topup_detail_page(
     request: Request,
@@ -254,6 +373,7 @@ def transaction_list(
                 "source": qp.get("source", ""),
                 "status": qp.get("status", ""),
             },
+            qs=request.url.query,
             types=TXN_TYPE_LABELS,
             sources=TXN_SOURCE_LABELS,
             statuses=TXN_STATUS_LABELS,

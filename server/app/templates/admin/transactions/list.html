@@ -33,6 +33,7 @@
   <div class="sm:col-span-3 lg:col-span-4"><button class="rounded-lg border border-slate-300 px-4 py-1.5">Terapkan</button></div>
 </form>
 
+<div class="mb-3 flex flex-wrap items-center gap-2 text-sm"><span class="text-slate-600">Export:</span><a class="rounded-lg border border-slate-300 px-3 py-1" href="/admin/transactions/export?format=csv&{{ qs }}">CSV</a><a class="rounded-lg border border-slate-300 px-3 py-1" href="/admin/transactions/export?format=xlsx&{{ qs }}">XLSX</a></div>
 <p class="mb-3 text-sm text-slate-600">{{ data.count }} transaksi selesai · debit {{ data.debit }} · kredit {{ data.credit }}{% if data.truncated %} · hanya 200 baris pertama ditampilkan{% endif %}</p>
 
 <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">

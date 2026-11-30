@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.db import engine
 from app.errors import DomainError
 from app.logging import configure_logging
+from app.routers.cards import router as cards_router
 from app.routers.device import router as device_router
 from app.routers.members import router as members_router
 from app.routers.payments import router as payments_router
@@ -176,6 +177,7 @@ _bus.subscribe(CatalogChangedEvent, _broadcast_domain_event)
 
 app.include_router(device_router)
 app.include_router(members_router)
+app.include_router(cards_router)
 app.include_router(payments_router)
 app.include_router(sync_router)
 app.include_router(topups_router)

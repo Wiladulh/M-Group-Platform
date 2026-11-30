@@ -1,0 +1,109 @@
+{% extends "admin/base_admin.html" %}
+{% block content %}
+<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+  <div>
+    <h1 class="text-2xl font-semibold">Kelola Kartu</h1>
+    <p class="mt-1 text-sm text-slate-500">{{ member.full_name }} · <span class="font-mono">{{ member.member_code }}</span></p>
+  </div>
+  <a href="/admin/members/{{ member.id }}" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium">Kembali ke detail</a>
+</div>
+
+{% if flash %}
+<div class="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm">{{ flash }}</div>
+{% endif %}
+
+<section class="mb-6 rounded-xl border border-slate-200 bg-white p-6">
+  <h2 class="mb-3 text-lg font-semibold">Kartu aktif</h2>
+  {% if active_card %}
+    <p class="text-sm">
+      <span class="font-mono">{{ mask_uid(active_card.uid) }}</span> ·
+      status <strong>{{ active_card.status }}</strong> ·
+      PIN: {% if active_card.status == "LOCKED" %}Terkunci{% else %}Sudah diatur{% endif %}
+    </p>
+  {% else %}
+    <p class="text-sm text-slate-600">Belum ada kartu aktif. Member tidak dapat bertransaksi sebelum kartu dipasang.</p>
+  {% endif %}
+
+  {% if active_card and active_card.status == "LOCKED" %}
+  <form method="post" action="/admin/cards/{{ active_card.id }}/status" class="mt-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="status" value="ACTIVE">
+    <button class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white">Buka kunci kartu</button>
+  </form>
+  {% endif %}
+
+  {% if active_card %}
+  <form method="post" action="/admin/cards/{{ active_card.id }}/status" class="mt-4 flex flex-wrap items-end gap-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="status" value="INACTIVE">
+    <label class="text-sm">Nonaktifkan kartu, alasan wajib
+      <select name="reason" required class="mt-1 block rounded-lg border border-slate-300 px-3 py-2">
+        <option value="">Pilih alasan</option>
+        <option value="lost">Hilang</option>
+        <option value="damaged">Rusak</option>
+        <option value="other">Lainnya</option>
+      </select>
+    </label>
+    <button class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white">Nonaktifkan</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if pending %}
+<section class="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-6">
+  <h2 class="text-lg font-semibold">Sesi binding berjalan</h2>
+  <p class="mt-1 text-sm">Status: <strong>{{ pending.state }}</strong>. Lanjutkan di halaman sesi.</p>
+  <a href="/admin/bind-sessions/{{ pending.session_uuid }}" class="mt-3 inline-block rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium">Buka sesi</a>
+</section>
+{% else %}
+<section class="mb-6 rounded-xl border border-slate-200 bg-white p-6">
+  <h2 class="mb-3 text-lg font-semibold">Pasang atau ganti kartu</h2>
+  {% if cashiers %}
+  <form method="post" action="/admin/members/{{ member.id }}/card" class="flex flex-wrap items-end gap-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="text-sm">Cashier online
+      <select name="device_id" required class="mt-1 block rounded-lg border border-slate-300 px-3 py-2">
+        {% for cashier in cashiers %}
+        <option value="{{ cashier.id }}">{{ cashier.name }} ({{ cashier.device_id }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% if not active_card %}
+      <button name="mode" value="NEW_CARD" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white">Pasang kartu baru</button>
+    {% else %}
+      <button name="mode" value="REPLACE_CARD" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white">Ganti kartu</button>
+      <button name="mode" value="PIN_ONLY" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium">Reset PIN</button>
+    {% endif %}
+  </form>
+  <p class="mt-3 text-xs text-slate-500">Admin tidak mengetik PIN. PIN dibuat member sendiri di keypad Cashier.</p>
+  {% else %}
+  <p class="text-sm text-slate-600">Tidak ada Cashier yang online saat ini. Pasang atau ganti kartu hanya bisa dilakukan saat Cashier online.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="mb-6 rounded-xl border border-slate-200 bg-white p-6">
+  <h2 class="mb-3 text-lg font-semibold">Riwayat kartu</h2>
+  {% if cards %}
+  <div class="overflow-x-auto">
+    <table class="min-w-full text-sm">
+      <thead class="bg-slate-50 text-left">
+        <tr><th class="p-2">Kartu</th><th class="p-2">Status</th><th class="p-2">Terikat</th><th class="p-2">Alasan</th></tr>
+      </thead>
+      <tbody>
+        {% for card in cards %}
+        <tr class="border-t border-slate-200">
+          <td class="p-2 font-mono">{{ mask_uid(card.uid) }}</td>
+          <td class="p-2">{{ card.status }}</td>
+          <td class="p-2">{{ card.bound_at.strftime("%d %b %Y %H:%M") if card.bound_at else "-" }}</td>
+          <td class="p-2">{{ card.deactivated_reason or "-" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="text-sm text-slate-600">Belum ada riwayat kartu.</p>
+  {% endif %}
+</section>
+{% endblock %}

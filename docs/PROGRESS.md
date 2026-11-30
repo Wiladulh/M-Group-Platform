@@ -76,3 +76,13 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Perbaikan: form registrasi dan edit sebelumnya mengembalikan 400 generik saat field wajib kosong (handler global untuk `RequestValidationError`). Sekarang field diterima sebagai opsional dan divalidasi oleh Pydantic, sehingga pesan error tampil di form (422).
 - Test: 11 test baru di `tests/test_web_member_detail.py`. Total 278 passed, coverage ~89,9%, ruff check dan format clean.
 - Belum: paginasi riwayat saldo (saat ini 50 terakhir), push WebSocket `cache.invalidate` saat suspend (saat ini hanya versi cache yang dinaikkan; unit mengambil delta lewat sync), Manage Card, dan Activity tabs per perangkat.
+
+## P14-e — Manage Card (branch `feat/manage-card`)
+
+- Route baru: `GET,POST /admin/members/{id}/card`, `GET /admin/bind-sessions/{uuid}` (auto-refresh 2 detik), `POST /admin/bind-sessions/{uuid}/cancel`, `POST /admin/cards/{id}/status`.
+- Pasang kartu baru, ganti kartu, dan reset PIN memakai `BindingService` yang sudah ada. Setelah sesi dibuat, route langsung mengirim `bind.start` ke Cashier yang online. Jika Cashier offline, sesi ditolak dengan pesan.
+- Batalkan sesi mengirim `bind.cancel` ke Cashier.
+- Nonaktifkan kartu wajib alasan `lost`, `damaged`, atau `other`. Aktifkan kembali dan buka kunci kartu `LOCKED` mengatur ulang `pin_fail_count` ke 0.
+- Setiap perubahan status kartu menaikkan versi cache member dan dicatat di audit `CARD_STATUS_CHANGED` dengan UID yang dimasking.
+- Test: 9 test baru di `tests/test_web_cards.py`. Total 296 passed, coverage ~89,7%, ruff clean.
+- Belum: tampilan PIN status "Terkunci" memakai status kartu `LOCKED` saja; push WS `cache.invalidate` belum dikirim saat kartu dinonaktifkan (saat ini hanya versi cache yang dinaikkan).

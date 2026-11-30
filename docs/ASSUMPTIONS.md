@@ -240,3 +240,9 @@
 - Heartbeat tidak mengubah `hw_mac` di tabel `devices`, karena spec menyebut `hw_mac` dilaporkan saat `hello` WS. Nilai dari heartbeat hanya disimpan di JSON payload.
 - Field tidak dikenal diabaikan agar firmware lama dan baru bisa berbagi endpoint.
 - Tidak ada rate limit khusus untuk heartbeat dalam fase ini.
+
+## P14-e — Manage Card
+- Validasi mode dilakukan di route sebelum sesi dibuat: `NEW_CARD` ditolak jika member sudah punya kartu aktif; `REPLACE_CARD` dan `PIN_ONLY` ditolak jika belum ada kartu aktif. Service tetap mengecek di tahap scan.
+- Admin memilih Cashier online dari daftar; Cashier offline tidak ditampilkan dan ditolak jika dikirim paksa.
+- Alasan nonaktif memakai nilai baku `lost`, `damaged`, `other`, sesuai label di WebUI.
+- Buka kunci memakai status `ACTIVE` dari kartu `LOCKED`, bukan endpoint terpisah, agar satu aturan transisi berlaku.

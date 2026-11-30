@@ -71,6 +71,7 @@
 
 <section class="mb-6 rounded-xl border border-slate-200 bg-white p-6">
   <h2 class="mb-4 text-lg font-semibold">B. Identitas Transaksi (Kartu)</h2>
+  <a href="/admin/members/{{ m.id }}/card" class="mb-3 inline-block rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium">Kelola Kartu</a>
   {% if s.active_card %}
     <p class="text-sm">Kartu aktif: <span class="font-mono">••••{{ s.active_card.uid[-4:] }}</span>
       — status <strong>{{ s.active_card.status }}</strong>
@@ -100,7 +101,6 @@
     </table>
   </div>
   {% endif %}
-  <p class="mt-4 text-xs text-slate-500">Pasang atau ganti kartu (Manage Card) belum tersedia pada tahap ini.</p>
 </section>
 
 <section class="mb-6 rounded-xl border border-slate-200 bg-white p-6">

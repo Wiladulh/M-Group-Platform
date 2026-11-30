@@ -196,3 +196,34 @@ returns HTTP 200 with an empty `entries` array; a future version returns HTTP
 
 Both endpoints require `Authorization: Bearer <device_token>` and
 `X-Device-Id`. Batch size over 50 returns HTTP 400 `VALIDATION_ERROR`.
+
+## POST /api/v1/device/heartbeat
+
+Dipanggil perangkat secara berkala (Cashier dan Vending). Autentikasi: `Authorization: Bearer <token>` dan `X-Device-Id`.
+
+Body (field tidak dikenal diabaikan):
+
+| Field | Tipe | Keterangan |
+|---|---|---|
+| `fw_version` | string (wajib) | Versi firmware, maks 32 karakter |
+| `hw_mac` | string, opsional | Format `AA:BB:CC:DD:EE:FF`; informasional |
+| `mode` | `manual` \| `scanner` \| `vending`, opsional | Mode yang dilaporkan perangkat |
+| `uptime` | integer ≥ 0 (wajib) | Detik sejak boot |
+| `rssi` | integer -127..0, opsional | Kekuatan sinyal WiFi |
+| `free_heap` | integer ≥ 0 (wajib) | Byte heap bebas |
+| `queue_len` | integer ≥ 0 | Jumlah antrean `pending.log` |
+| `reconnect_count` | integer ≥ 0 | Jumlah reconnect sejak boot |
+| `catalog_version` | integer ≥ 0, opsional | Versi katalog yang diterapkan perangkat (Vending) |
+| `images_ok`, `images_total` | integer ≥ 0, opsional | Status gambar produk |
+| `image_error` | string ≤ 200, opsional | Error unduh gambar terakhir |
+| `fs_free_kb` | integer ≥ 0, opsional | Ruang LittleFS bebas (KB) |
+
+Response 200:
+
+```json
+{ "ok": true, "server_time_utc": "2026-11-30T06:00:00Z", "catalog_version": 7, "sync_required": false }
+```
+
+- `sync_required` bernilai `true` untuk Vending jika `catalog_version` perangkat berbeda dari versi server. Cashier selalu `false` dan `catalog_version` bernilai `null`.
+- Payload terakhir disimpan di `devices.last_heartbeat_json` dengan `received_at_utc`. `fw_version` diperbarui. Presence (`last_seen_at`) diperbarui oleh autentikasi perangkat.
+- Validasi gagal: 400 dengan envelope error standar.

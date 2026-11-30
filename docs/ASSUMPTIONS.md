@@ -234,3 +234,9 @@
 - Perintah `python -m app.cli reset-admin-password` meminta password baru dua kali di konsol. Aturan password memakai `validate_admin_password` (Section 4.1).
 - Setelah berhasil: hash Argon2id disimpan, `must_change_password=false` (admin baru saja menetapkan password sendiri), semua sesi admin yang belum dicabut diberi `revoked_at`, dan audit `ADMIN_PASSWORD_RESET` dicatat dengan actor `cli` dan jumlah sesi yang dicabut. Password tidak pernah masuk audit.
 - Pada kegagalan (konfirmasi tidak sama, password ditolak, atau admin belum ada) perintah keluar dengan kode 1 dan password tidak diubah.
+
+## POST /api/v1/device/heartbeat
+- Path memakai prefix `/api/v1/device` seperti endpoint device lain, bukan `/device/heartbeat` apa adanya di spec §14.12, agar konsisten dengan `config` dan `sync`.
+- Heartbeat tidak mengubah `hw_mac` di tabel `devices`, karena spec menyebut `hw_mac` dilaporkan saat `hello` WS. Nilai dari heartbeat hanya disimpan di JSON payload.
+- Field tidak dikenal diabaikan agar firmware lama dan baru bisa berbagi endpoint.
+- Tidak ada rate limit khusus untuk heartbeat dalam fase ini.

@@ -227,3 +227,15 @@ Response 200:
 - `sync_required` bernilai `true` untuk Vending jika `catalog_version` perangkat berbeda dari versi server. Cashier selalu `false` dan `catalog_version` bernilai `null`.
 - Payload terakhir disimpan di `devices.last_heartbeat_json` dengan `received_at_utc`. `fw_version` diperbarui. Presence (`last_seen_at`) diperbarui oleh autentikasi perangkat.
 - Validasi gagal: 400 dengan envelope error standar.
+
+## Vending (spec §9.4, §9.5, §12)
+
+Semua endpoint memakai Bearer device token + `X-Device-Id`. Hanya perangkat bertipe `vending`; Cashier menerima 403.
+
+- `GET /api/v1/vending/catalog?since=<version>`: mengembalikan `{version, slot_count, slots[]}`. Setiap slot 1..`slot_count` selalu ada; slot kosong memiliki `product_id: null` dan `is_active: false`. Balasan `304` bila `since` sama dengan versi katalog. `image_url` memakai `/api/v1/media/products/<file>`.
+- `POST /api/v1/vending/payments`: body `{txn_uuid, uid, slot_no (1-16), ts, pin}`. Harga dibaca server dari produk, tidak dari perangkat. Saldo didebit satu kali dan transaksi berstatus `PENDING_DISPENSE`. Stok belum berkurang. Error: `INVALID_PIN`, `CARD_LOCKED`, `INSUFFICIENT_BALANCE`, `OUT_OF_STOCK`, `PRODUCT_INACTIVE`, `OFFLINE_LIMIT`, `DUPLICATE_TXN` (ID sama dengan payload berbeda).
+- `POST /api/v1/vending/payments/{txn_uuid}/dispense-result`: body `{result: "ok" | "failed"}`.
+  - `ok`: status menjadi `COMPLETED` dan stok slot berkurang satu. Dapat diulang dengan aman.
+  - `failed`: status `DISPENSE_FAILED` dan refund penuh otomatis (baris `REFUND`). Dapat diulang dengan aman.
+  - Transaksi milik perangkat lain: 404.
+- `GET /api/v1/media/products/{file}`: JPEG produk. Nama file dibatasi regex, path traversal ditolak (404). Cache `immutable` satu tahun karena nama file memuat hash.

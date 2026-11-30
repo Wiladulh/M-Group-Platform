@@ -270,3 +270,11 @@
 - `device_simulator.py` memakai paket `websockets` yang sudah tersedia dari `uvicorn[standard]`; tidak ada dependensi baru.
 - Lokasi marker backup: `BACKUP_DIR/last_backup.json` (spec tidak menyebut path). Halaman System Information harus membaca path yang sama.
 - Kunci perangkat tidak pernah diterima dari argumen CLI, hanya dari env `DEVICE_KEY`, agar tidak tersimpan di riwayat shell.
+
+## Vending API (P15-b)
+- Harga produk selalu dibaca server dari slot aktif. Harga dari perangkat diabaikan karena payload tidak memuatnya.
+- Stok berkurang hanya saat dispense `ok` (spec §9.4). Saat `PENDING_DISPENSE`, slot belum dikurangi, dan refund otomatis tidak mengubah stok.
+- Jika stok sudah 0 saat dispense `ok` (kasus langka karena stok diubah bersamaan), transaksi tetap `COMPLETED` dan stok dipotong sampai nol. Kejadian ini dicatat di log warning. Alasannya: produk sudah keluar dari mesin.
+- `items_json` transaksi vending menyimpan `slot_no`, `product_id`, `product_name`, dan `sku` untuk audit dan tampilan.
+- Endpoint vending menolak perangkat bertipe Cashier dengan 403 `VALIDATION_ERROR`, karena spec tidak menentukan kode khusus untuk ini.
+- Folder media dibaca dari `MEDIA_DIR` (default `./media`), dengan subfolder `products/`.

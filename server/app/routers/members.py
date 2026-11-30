@@ -1,5 +1,7 @@
 """Administrator member list and registration routes."""
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 from pydantic import ValidationError
@@ -8,9 +10,11 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.dependencies.admin import require_admin
+from app.errors import DomainError
 from app.models import Member
 from app.routers.web import _token, _valid, templates
 from app.schemas.member import MemberCreateForm, MemberEditForm, MemberStatusForm
+from app.services.adjustment import adjust_member_balance
 from app.services.members import (
     change_member_status,
     get_member_or_none,
@@ -316,3 +320,33 @@ def member_reveal_nik(
         "admin/members/detail.html",
         _detail_context(db, user, member, revealed=plain),
     )
+
+
+@router.post("/{member_id}/adjust")
+def member_adjust_balance(
+    request: Request,
+    member_id: int,
+    direction: str | None = Form(None),
+    amount: str | None = Form(None),
+    reason: str | None = Form(None),
+    csrf_token: str | None = Form(None),
+    user=Depends(require_admin),  # noqa: B008
+    db: Session = Depends(get_session),  # noqa: B008
+):
+    """Add or subtract member balance with a mandatory reason; subtraction cannot go below zero."""
+    member = _member_or_404(db, member_id)
+    if not csrf_token or not _valid(csrf_token, "admin-csrf:"):
+        raise HTTPException(status_code=403, detail="Token CSRF tidak valid")
+    base = f"/admin/members/{member_id}"
+    try:
+        value = int((amount or "").replace(".", "").strip())
+    except ValueError:
+        return RedirectResponse(f"{base}?flash=Nominal%20harus%20berupa%20angka", status_code=303)
+    try:
+        adjust_member_balance(db, member, direction or "", value, reason or "", user.id)
+        db.commit()
+    except DomainError as exc:
+        db.rollback()
+        return RedirectResponse(f"{base}?flash={quote(exc.message)}", status_code=303)
+    label = "ditambahkan" if direction == "add" else "dikurangi"
+    return RedirectResponse(f"{base}?flash={quote(f'Saldo berhasil {label}')}", status_code=303)

@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session
 from app.db import get_session
 from app.models import CatalogMeta
 from app.schemas.device import DeviceConfigResponse
+from app.schemas.device_heartbeat import DeviceHeartbeatRequest, DeviceHeartbeatResponse
 from app.security.device_auth import DeviceAuthInfo, require_device
+from app.services.device_heartbeat import record_heartbeat
 from app.services.settings import get_setting
 
 router = APIRouter(
@@ -67,3 +69,15 @@ def get_device_config(
         server_time_utc=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         device_config_overrides=overrides,
     )
+
+
+@router.post("/heartbeat", response_model=DeviceHeartbeatResponse)
+def post_device_heartbeat(
+    payload: DeviceHeartbeatRequest,
+    device: DeviceAuthInfo = Depends(require_device),  # noqa: B008
+    session: Session = Depends(get_session),  # noqa: B008
+) -> DeviceHeartbeatResponse:
+    """Accept a periodic status report and tell Vending whether to resync its catalog."""
+    response = record_heartbeat(session, device.id, device.type, payload)
+    session.commit()
+    return response

@@ -1,0 +1,44 @@
+{% extends "admin/base_admin.html" %}
+{% block content %}
+{% set d = data %}
+<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+  <div>
+    <h1 class="text-2xl font-semibold">Top Up {{ d.ref }}</h1>
+    <p class="mt-1 text-sm text-slate-500">{{ d.when }} · {{ d.status }}</p>
+  </div>
+  <a href="/admin/topups" class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium">Kembali</a>
+</div>
+{% if flash %}<div class="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm">{{ flash }}</div>{% endif %}
+
+<section class="mb-6 rounded-xl border border-slate-200 bg-white p-6">
+  <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+    <div><dt class="text-slate-500">Member</dt><dd><a class="underline" href="/admin/members/{{ d.member.id }}">{{ d.member.full_name }}</a> <span class="font-mono text-xs">{{ d.member.member_code }}</span></dd></div>
+    <div><dt class="text-slate-500">Jumlah</dt><dd class="text-lg font-semibold">{{ d.amount }}</dd></div>
+    <div><dt class="text-slate-500">Saldo sebelum</dt><dd>{{ d.balance_before }}</dd></div>
+    <div><dt class="text-slate-500">Saldo sesudah</dt><dd>{{ d.balance_after }}</dd></div>
+    <div><dt class="text-slate-500">Sumber</dt><dd>{{ d.source }}{% if d.device != "-" %} · {{ d.device }}{% endif %}</dd></div>
+    <div><dt class="text-slate-500">Diproses oleh</dt><dd>{{ d.by }}</dd></div>
+    <div><dt class="text-slate-500">Catatan</dt><dd>{{ d.note }}</dd></div>
+    <div><dt class="text-slate-500">ID permintaan</dt><dd class="font-mono text-xs break-all">{{ d.request_uuid }}</dd></div>
+    <div><dt class="text-slate-500">txn_uuid</dt><dd class="font-mono text-xs break-all">{{ d.txn_uuid }}</dd></div>
+    {% if d.reversal_ref %}
+    <div class="sm:col-span-2"><dt class="text-slate-500">Dibatalkan oleh transaksi</dt><dd><a class="underline" href="/admin/transactions/{{ d.reversal_ref }}">{{ d.reversal_ref }}</a> · alasan: {{ d.reverse_reason }}</dd></div>
+    {% endif %}
+  </dl>
+</section>
+
+{% if d.status_code == "COMPLETED" %}
+<section class="rounded-xl border border-slate-200 bg-white p-6">
+  <h2 class="mb-2 text-lg font-semibold">Batalkan top-up</h2>
+  <p class="mb-3 text-sm text-slate-600">Hanya bisa jika saldo member masih mencukupi. Jika saldo sudah terpakai, gunakan Koreksi Saldo di halaman member.</p>
+  <form method="post" action="/admin/topups/{{ d.ref }}/reverse" class="flex flex-wrap items-end gap-2"
+        onsubmit="return confirm('Batalkan top-up ini? Saldo member akan dikurangi.');">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="text-sm">Alasan (wajib)
+      <input name="reason" required minlength="3" maxlength="200" class="mt-1 block rounded-lg border border-slate-300 px-3 py-2">
+    </label>
+    <button class="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white">Batalkan top-up</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

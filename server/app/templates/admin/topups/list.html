@@ -1,0 +1,58 @@
+{% extends "admin/base_admin.html" %}
+{% block content %}
+<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+  <h1 class="text-2xl font-semibold">Top Up</h1>
+  <a href="/admin/topups/new" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white">Top up baru</a>
+</div>
+{% if flash %}<div class="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm">{{ flash }}</div>{% endif %}
+
+<form method="get" action="/admin/topups" class="mb-4 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-3 lg:grid-cols-6">
+  <label>Periode
+    <select name="period" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
+      {% for key, label in periods.items() %}<option value="{{ key }}" {% if filters.period == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Dari<input type="date" name="from" value="{{ filters.date_from or '' }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label>Sampai<input type="date" name="to" value="{{ filters.date_to or '' }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label>Member<input name="q" value="{{ filters.q }}" placeholder="Nama, UID, HP" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label>Sumber
+    <select name="source" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
+      <option value="">Semua</option>
+      {% for key, label in sources.items() %}<option value="{{ key }}" {% if filters.source == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Status
+    <select name="status" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
+      <option value="">Semua</option>
+      {% for key, label in statuses.items() %}<option value="{{ key }}" {% if filters.status == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <div class="sm:col-span-3 lg:col-span-6"><button class="rounded-lg border border-slate-300 px-4 py-1.5">Terapkan</button></div>
+</form>
+
+<p class="mb-3 text-sm text-slate-600">{{ data.count }} top-up selesai · total {{ data.total }}{% if data.truncated %} · hanya 200 baris pertama ditampilkan{% endif %}</p>
+
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="min-w-full text-sm">
+    <thead class="bg-slate-50 text-left">
+      <tr><th class="p-2">ID</th><th class="p-2">Waktu (WIB)</th><th class="p-2">Member</th><th class="p-2">Jumlah</th><th class="p-2">Diproses oleh</th><th class="p-2">Sumber</th><th class="p-2">Status</th><th class="p-2"></th></tr>
+    </thead>
+    <tbody>
+      {% for row in data['items'] %}
+      <tr class="border-t border-slate-200">
+        <td class="p-2 font-mono">{{ row.ref }}</td>
+        <td class="p-2">{{ row.when }}</td>
+        <td class="p-2">{{ row.member_name }} <span class="font-mono text-xs text-slate-500">{{ row.member_code }}</span></td>
+        <td class="p-2">{{ row.amount }}</td>
+        <td class="p-2">{{ row.by }}</td>
+        <td class="p-2">{{ row.source }}</td>
+        <td class="p-2">{{ row.status }}</td>
+        <td class="p-2"><a class="underline" href="/admin/topups/{{ row.ref }}">Detail</a></td>
+      </tr>
+      {% else %}
+      <tr><td class="p-4 text-slate-500" colspan="8">Belum ada top-up pada filter ini.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

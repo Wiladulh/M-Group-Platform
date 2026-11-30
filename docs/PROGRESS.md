@@ -94,3 +94,11 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Pengurangan yang membuat saldo negatif ditolak dengan `INSUFFICIENT_BALANCE` dan saldo tidak berubah.
 - Allowance dihitung ulang lewat helper ledger. Versi cache member dinaikkan, dan audit `BALANCE_ADJUSTED` mencatat saldo sebelum dan sesudah.
 - Test: 5 test baru di `tests/test_balance_adjustment.py`.
+
+## P14-g — Top Up dan Transaksi WebUI (branch `feat/topup-transactions`)
+
+- Halaman baru: `/admin/topups` (daftar dengan filter periode, member, sumber, status; ringkasan jumlah dan total selesai), `/admin/topups/new` (cari member, nominal dengan tombol cepat dan estimasi saldo, `request_uuid` untuk idempoten), `/admin/topups/TU-000123` (detail dan batalkan dengan alasan), `/admin/transactions` (daftar ledger hanya baca dengan filter lengkap), `/admin/transactions/T-000123` (detail per grup spec 14.9).
+- Layanan tulis top-up (`AdminTopupService`) sekarang menaikkan versi cache member saat top-up dibuat dan dibatalkan.
+- Menu sidebar disamakan dengan spec 14.3: Dashboard, Member, Top Up, Transactions, Cashier, Vending, Reports, Settings. Halaman Cashier, Vending, dan Reports belum ada dan akan menjadi 404 sampai P15.
+- Test: 10 test baru di `tests/test_admin_ledger_pages.py`. Total 311 passed, ruff bersih.
+- Belum: export CSV dan XLSX (14.9 dan 14.8), pencarian live dengan HTMX (saat ini pencarian member lewat submit form), dan detail top-up dengan informasi operator untuk sumber Cashier.

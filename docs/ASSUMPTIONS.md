@@ -251,3 +251,10 @@
 - Koreksi memakai helper internal ledger (`_debit_internal` / `_credit_internal`) di dalam transaksi route, karena `LedgerService.debit/credit` membuka transaksi sendiri dan akan bentrok dengan query yang sudah berjalan.
 - Nominal dari form menerima titik sebagai pemisah ribuan (`5.000` menjadi `5000`).
 - Konfirmasi memakai dialog `confirm()` browser, bukan modal HTMX, untuk menjaga sederhana.
+
+## P14-g — Top Up dan Transaksi WebUI
+- Ringkasan daftar (jumlah dan total) hanya menghitung baris berstatus COMPLETED; baris dibatalkan tidak ikut total, sesuai 14.8. Untuk transaksi, debit dan kredit juga hanya COMPLETED.
+- Daftar ditampilkan maksimal 200 baris terbaru; ada penanda jika terpotong. Paginasi penuh ditunda.
+- Agregasi debit dan kredit memakai `iif` SQLite, sesuai database yang dipakai.
+- Pencarian member di form top-up memakai submit form biasa, bukan dropdown live HTMX, agar tidak menambah dependensi JS di tahap ini.
+- Sidebar disamakan dengan spec 14.3. Menu Cards, Products, Devices, dan Sessions dihapus dari sidebar; Cards diakses dari detail member, dan Sessions dari Settings.

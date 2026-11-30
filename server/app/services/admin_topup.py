@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.errors import DomainError
 from app.models import AdminUser, AuditLog, Member, TopUpRequest, Transaction
 from app.services.allowance import assert_can_spend_online
+from app.services.cache_version import bump_member_cache_version
 from app.services.ledger import InsufficientBalance, LedgerError, LedgerService
 from app.services.topup import _validate_amount
 
@@ -84,6 +85,7 @@ class AdminTopupService:
             )
             self.session.add(row)
             self.session.flush()
+            bump_member_cache_version(self.session, member_id)
             self.session.add(
                 AuditLog(
                     actor_type="ADMIN",
@@ -168,6 +170,7 @@ class AdminTopupService:
                 row.reversal_txn_id = reversal.id
                 row.reverse_reason = reason
                 self.session.flush()
+                bump_member_cache_version(self.session, row.member_id)
                 self.session.add(
                     AuditLog(
                         actor_type="ADMIN",

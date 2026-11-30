@@ -1,0 +1,61 @@
+{% extends "admin/base_admin.html" %}
+{% block content %}
+<div class="mb-6"><h1 class="text-2xl font-semibold">Transaksi</h1><p class="mt-1 text-sm text-slate-500">Riwayat ledger, hanya baca.</p></div>
+
+<form method="get" action="/admin/transactions" class="mb-4 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-3 lg:grid-cols-4">
+  <label>Periode
+    <select name="period" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
+      {% for key, label in periods.items() %}<option value="{{ key }}" {% if filters.period == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Dari<input type="date" name="from" value="{{ filters.date_from or '' }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label>Sampai<input type="date" name="to" value="{{ filters.date_to or '' }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label>Member<input name="q" value="{{ filters.q }}" placeholder="Nama, UID, HP" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label>ID transaksi<input name="ref" value="{{ filters.ref }}" placeholder="T-000123" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label>Jenis
+    <select name="type" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
+      <option value="">Semua</option>
+      {% for key, label in types.items() %}<option value="{{ key }}" {% if filters.type == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Sumber
+    <select name="source" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
+      <option value="">Semua</option>
+      {% for key, label in sources.items() %}<option value="{{ key }}" {% if filters.source == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Status
+    <select name="status" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
+      <option value="">Semua</option>
+      {% for key, label in statuses.items() %}<option value="{{ key }}" {% if filters.status == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <div class="sm:col-span-3 lg:col-span-4"><button class="rounded-lg border border-slate-300 px-4 py-1.5">Terapkan</button></div>
+</form>
+
+<p class="mb-3 text-sm text-slate-600">{{ data.count }} transaksi selesai · debit {{ data.debit }} · kredit {{ data.credit }}{% if data.truncated %} · hanya 200 baris pertama ditampilkan{% endif %}</p>
+
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="min-w-full text-sm">
+    <thead class="bg-slate-50 text-left">
+      <tr><th class="p-2">ID</th><th class="p-2">Waktu (WIB)</th><th class="p-2">Member</th><th class="p-2">Jenis</th><th class="p-2">Perangkat</th><th class="p-2">Jumlah</th><th class="p-2">Status</th><th class="p-2"></th></tr>
+    </thead>
+    <tbody>
+      {% for row in data['items'] %}
+      <tr class="border-t border-slate-200">
+        <td class="p-2 font-mono">{{ row.ref }}</td>
+        <td class="p-2">{{ row.when }}</td>
+        <td class="p-2">{{ row.member_name }} <span class="font-mono text-xs text-slate-500">{{ row.member_code }}</span></td>
+        <td class="p-2">{{ row.type }}</td>
+        <td class="p-2">{{ row.device }}</td>
+        <td class="p-2 {% if row.direction == 'CREDIT' %}text-green-700{% else %}text-red-700{% endif %}">{{ row.amount }}</td>
+        <td class="p-2">{{ row.status }}</td>
+        <td class="p-2"><a class="underline" href="/admin/transactions/{{ row.ref }}">Detail</a></td>
+      </tr>
+      {% else %}
+      <tr><td class="p-4 text-slate-500" colspan="8">Tidak ada transaksi pada filter ini.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

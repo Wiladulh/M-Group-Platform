@@ -1,0 +1,12 @@
+{% extends "admin/base_admin.html" %}
+{% block content %}
+<h1 class="mb-4 text-2xl font-semibold">{{ heading }}</h1>
+<div class="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+  Device Key ini hanya ditampilkan <strong>sekali</strong>. Salin sekarang dan masukkan ke Local Setup Portal perangkat. Server hanya menyimpan hash-nya.
+</div>
+<dl class="mb-6 max-w-xl space-y-2 rounded-xl border border-slate-200 bg-white p-6 text-sm">
+  <div><dt class="text-slate-500">Device ID</dt><dd class="font-mono text-base">{{ device_id }}</dd></div>
+  <div><dt class="text-slate-500">Device Key</dt><dd class="mt-1 break-all rounded bg-slate-100 p-2 font-mono text-base select-all">{{ device_key }}</dd></div>
+</dl>
+<a href="/admin/cashiers/{{ device_pk }}" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white">Lanjut ke detail</a>
+{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "admin/base_admin.html" %}
+{% block content %}
+<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+  <h1 class="text-2xl font-semibold">Cashier</h1>
+  <div class="flex gap-2 text-sm">
+    <a href="/admin/cashiers/operators" class="rounded-lg border border-slate-300 px-4 py-2">Operator</a>
+    <a href="/admin/cashiers/new" class="rounded-lg bg-slate-900 px-4 py-2 font-medium text-white">Tambah Cashier</a>
+  </div>
+</div>
+{% if flash %}<div class="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm">{{ flash }}</div>{% endif %}
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="min-w-full text-sm">
+    <thead class="bg-slate-50 text-left">
+      <tr><th class="p-2">Device ID</th><th class="p-2">Nama</th><th class="p-2">Status</th><th class="p-2">Koneksi</th><th class="p-2">Operator</th><th class="p-2">Terakhir aktif (UTC)</th><th class="p-2"></th></tr>
+    </thead>
+    <tbody>
+    {% for row in rows %}
+      <tr class="border-t border-slate-100">
+        <td class="p-2 font-mono">{{ row.device_id }}</td>
+        <td class="p-2">{{ row.name }}</td>
+        <td class="p-2">{{ row.status }}</td>
+        <td class="p-2">{% if row.online %}<span class="text-emerald-700">Online</span>{% else %}<span class="text-slate-500">Offline</span>{% endif %}</td>
+        <td class="p-2">{% if row.operators %}{{ row.operators|join(", ") }}{% else %}<span class="text-slate-400">Belum ada</span>{% endif %}</td>
+        <td class="p-2">{{ row.last_seen.strftime("%Y-%m-%d %H:%M") if row.last_seen else "-" }}</td>
+        <td class="p-2 text-right"><a class="text-slate-700 underline" href="/admin/cashiers/{{ row.id }}">Detail</a></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="p-4 text-center text-slate-500">Belum ada Cashier terdaftar.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

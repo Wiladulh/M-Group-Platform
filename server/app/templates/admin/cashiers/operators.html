@@ -1,0 +1,71 @@
+{% extends "admin/base_admin.html" %}
+{% block content %}
+<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+  <h1 class="text-2xl font-semibold">Operator Cashier</h1>
+  <a href="/admin/cashiers" class="text-sm underline">Kembali ke Cashier</a>
+</div>
+<p class="mb-4 text-sm text-slate-600">Operator adalah petugas kasir dengan PIN 6 digit di keypad Cashier. Operator bukan akun WebUI. Top-up di Cashier hanya bisa dilakukan operator yang aktif dan terikat ke Cashier tersebut.</p>
+{% if flash %}<div class="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-sm">{{ flash }}</div>{% endif %}
+{% if error %}<div class="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-800">{{ error }}</div>{% endif %}
+
+<details class="mb-6 rounded-xl border border-slate-200 bg-white p-4 text-sm" {% if not rows %}open{% endif %}>
+  <summary class="cursor-pointer font-semibold">Tambah operator</summary>
+  <form method="post" action="/admin/operators" class="mt-4 grid max-w-2xl gap-3 sm:grid-cols-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Nama<input name="nama" required maxlength="160" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+    <div></div>
+    <label>PIN 6 digit<input name="pin" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+    <label>Ulangi PIN<input name="pin_confirm" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+    <fieldset class="sm:col-span-2">
+      <legend class="mb-1">Cashier terikat</legend>
+      {% for c in cashiers %}<label class="mr-4 inline-flex items-center gap-1"><input type="checkbox" name="cashier_ids" value="{{ c.id }}"> {{ c.device_id }} {{ c.name }}</label>{% else %}<span class="text-slate-500">Belum ada Cashier.</span>{% endfor %}
+    </fieldset>
+    <div class="sm:col-span-2"><button class="rounded-lg bg-slate-900 px-4 py-2 font-medium text-white">Simpan operator</button></div>
+  </form>
+</details>
+
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="min-w-full text-sm">
+    <thead class="bg-slate-50 text-left"><tr><th class="p-2">Kode</th><th class="p-2">Nama</th><th class="p-2">Cashier terikat</th><th class="p-2">Status</th><th class="p-2">Aksi</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr class="border-t border-slate-100 align-top">
+        <td class="p-2 font-mono">{{ row.operator_no }}</td>
+        <td class="p-2">
+          <form method="post" action="/admin/operators/{{ row.id }}/edit" class="space-y-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input name="nama" required maxlength="160" value="{{ row.nama }}" class="w-full rounded border border-slate-300 px-2 py-1">
+            <div class="flex flex-wrap gap-2 text-xs">
+              {% for c in cashiers %}<label class="inline-flex items-center gap-1"><input type="checkbox" name="cashier_ids" value="{{ c.id }}" {% if c.id in row.cashier_ids %}checked{% endif %}> {{ c.device_id }}</label>{% endfor %}
+            </div>
+            <button class="rounded border border-slate-300 px-2 py-0.5 text-xs">Simpan</button>
+          </form>
+        </td>
+        <td class="p-2">{{ row.cashier_ids|length }} Cashier</td>
+        <td class="p-2">{{ row.status }}</td>
+        <td class="p-2">
+          <div class="flex flex-col gap-1 text-xs">
+            <form method="post" action="/admin/operators/{{ row.id }}/pin" class="flex gap-1">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input name="pin" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="PIN baru" autocomplete="off" class="w-20 rounded border border-slate-300 px-1">
+              <input name="pin_confirm" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="Ulangi" autocomplete="off" class="w-20 rounded border border-slate-300 px-1">
+              <button class="rounded border border-slate-300 px-2">Ganti PIN</button>
+            </form>
+            {% if row.status == "Locked" %}
+            <form method="post" action="/admin/operators/{{ row.id }}/unlock"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="rounded border border-slate-300 px-2 py-0.5">Buka kunci</button></form>
+            {% endif %}
+            <form method="post" action="/admin/operators/{{ row.id }}/active">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="active" value="{{ '0' if row.status != 'Inactive' else '1' }}">
+              <button class="rounded border border-slate-300 px-2 py-0.5">{{ "Nonaktifkan" if row.status != "Inactive" else "Aktifkan" }}</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="p-4 text-center text-slate-500">Belum ada operator.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

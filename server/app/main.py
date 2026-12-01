@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.db import engine
 from app.errors import DomainError
 from app.logging import configure_logging
+from app.routers.admin_cashiers import router as admin_cashiers_router
 from app.routers.admin_ledger import router as admin_ledger_router
 from app.routers.cards import router as cards_router
 from app.routers.device import router as device_router
@@ -186,5 +187,6 @@ app.include_router(payments_router)
 app.include_router(sync_router)
 app.include_router(topups_router)
 app.include_router(vending_router)
+app.include_router(admin_cashiers_router)
 app.include_router(media_router)
 app.include_router(web_router)

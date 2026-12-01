@@ -185,3 +185,9 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Ganti key atau cabut perangkat mengirim `force_disconnect` (alasan `key_rotated` atau `revoked`) ke perangkat target, lalu menutup socket-nya dengan kode 4003. Pemutusan berjalan lewat jalur disconnect biasa, sehingga status online dan event OFFLINE tetap tercatat.
 - Diuji: 9 tes baru (`tests/test_ws_invalidation.py`). Suite penuh 411 lulus, coverage 90,02%.
 - Belum: dokumen `WS_PROTOCOL.md` belum ditulis. Firmware belum mengimplementasikan `force_disconnect` dan `cache.invalidate`.
+
+## P15-i — Riwayat top-up dan aktivitas operator di Cashier; paginasi riwayat saldo member
+
+- Detail Cashier: menambah **Riwayat top-up** (50 terakhir: waktu WIB, member, nominal, operator, status) dan **Aktivitas operator** (jumlah top-up selesai, total nominal, dan waktu terakhir per operator).
+- Detail member: riwayat saldo dipaginasi 50 baris per halaman dengan `?page=N`. Halaman di luar rentang dibatasi ke halaman terakhir.
+- Diuji: 5 tes baru (`tests/test_cashier_history.py`). Suite penuh 416 lulus, coverage 90,20%.

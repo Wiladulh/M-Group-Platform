@@ -13,6 +13,7 @@ from app.models import Device, DeviceEvent, Operator, OperatorDevice
 from app.routers.web import _token, _valid, templates
 from app.services import devices_admin as dev
 from app.services import operators_admin as ops
+from app.services.cashier_views import operator_activity, topup_history
 from app.services.devices_admin import DeviceAdminError
 
 router = APIRouter(prefix="/admin", tags=["admin-cashiers"])
@@ -344,6 +345,8 @@ def cashier_detail(
         .order_by(DeviceEvent.at.desc())
         .limit(50)
     ).all()
+    topups = topup_history(db, device.id)
+    activity = operator_activity(db, device.id)
     return templates.TemplateResponse(
         request,
         "admin/cashiers/detail.html",
@@ -354,6 +357,8 @@ def cashier_detail(
             "online": _online(device),
             "operators": _bound_names(db, device.id),
             "events": events,
+            "topups": topups,
+            "activity": activity,
             "form": {
                 "name": device.name,
                 "location": device.location or "",

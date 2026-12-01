@@ -177,3 +177,11 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Cetak: CSS cetak menyembunyikan sidebar dan tombol. Judul, periode, waktu cetak, dan nama pencetak ditampilkan.
 - Diuji: 17 tes baru (`tests/test_admin_reports.py`). Suite penuh 402 lulus, coverage 89,95%.
 - Belum: penolakan tanpa member (UID tidak dikenal) belum tampil di Antrean Bermasalah. Riwayat ada di `pending_sync_log.detail_json`.
+
+## P15-h — Push WS untuk kartu nonaktif, member suspend, dan key dicabut/diganti
+
+- Nonaktifkan kartu (`INACTIVE`) mengirim `cache.invalidate` dengan UID kartu ke semua perangkat terhubung.
+- Suspend member mengirim `cache.invalidate` dengan UID seluruh kartu member tersebut. Aktifkan kembali tidak mengirim apa pun.
+- Ganti key atau cabut perangkat mengirim `force_disconnect` (alasan `key_rotated` atau `revoked`) ke perangkat target, lalu menutup socket-nya dengan kode 4003. Pemutusan berjalan lewat jalur disconnect biasa, sehingga status online dan event OFFLINE tetap tercatat.
+- Diuji: 9 tes baru (`tests/test_ws_invalidation.py`). Suite penuh 411 lulus, coverage 90,02%.
+- Belum: dokumen `WS_PROTOCOL.md` belum ditulis. Firmware belum mengimplementasikan `force_disconnect` dan `cache.invalidate`.

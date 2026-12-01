@@ -50,6 +50,14 @@ class ConfigChangedEvent(DomainEvent):
 
 
 @dataclass(frozen=True, slots=True)
+class ForceDisconnectEvent(DomainEvent):
+    """A device key was rotated or revoked; its live WebSocket must close."""
+
+    device_id_pk: int
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
 class CacheInvalidateEvent(DomainEvent):
     """Invalidate one or more card UIDs in device-side caches."""
 

@@ -35,6 +35,7 @@ from app.services.events import (
     CardStatusChangedEvent,
     CatalogChangedEvent,
     ConfigChangedEvent,
+    ForceDisconnectEvent,
     _bus,
 )
 from app.services.offline_monitor import offline_monitor_loop
@@ -176,6 +177,12 @@ def _broadcast_domain_event(event):
         )
     elif isinstance(event, CatalogChangedEvent):
         broadcast_bus.enqueue(EnvelopeEnvelope.build("catalog.changed", {"version": event.version}))
+    elif isinstance(event, ForceDisconnectEvent):
+        broadcast_bus.enqueue(
+            EnvelopeEnvelope.build("force_disconnect", {"reason": event.reason}),
+            target_device_id_pk=event.device_id_pk,
+            close_reason=event.reason,
+        )
     elif isinstance(event, ConfigChangedEvent):
         broadcast_bus.enqueue(EnvelopeEnvelope.build("config.changed", {"keys": list(event.keys)}))
 
@@ -183,6 +190,7 @@ def _broadcast_domain_event(event):
 _bus.subscribe(CacheUpdateEvent, _broadcast_domain_event)
 _bus.subscribe(CacheInvalidateEvent, _broadcast_domain_event)
 _bus.subscribe(CardStatusChangedEvent, _broadcast_domain_event)
+_bus.subscribe(ForceDisconnectEvent, _broadcast_domain_event)
 _bus.subscribe(CatalogChangedEvent, _broadcast_domain_event)
 _bus.subscribe(ConfigChangedEvent, _broadcast_domain_event)
 

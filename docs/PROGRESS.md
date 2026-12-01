@@ -145,3 +145,12 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Semua aksi tulis mencatat audit. PIN dan Device Key tidak pernah masuk audit.
 - Diuji: 19 tes (`tests/test_web_cashiers.py`). Suite penuh 348 lulus, coverage 89,45%.
 - Belum: Riwayat tab Top-up dan Operator Activity (belum ada query), push WebSocket saat cabut atau ganti key (koneksi aktif belum diputus paksa), halaman Vending.
+
+## P15-e — Admin Vending, slot, dan produk (branch `feat/vending-admin`)
+
+- `/admin/vendings`: daftar, tambah (jumlah slot 1-16, key sekali tampil, slot kosong dibuat), detail dengan tab Ringkasan, Slot dan produk, Sinkronisasi, Riwayat, dan Konfigurasi. Ganti key, cabut, dan sinkronkan sekarang.
+- Slot: pasang produk aktif, kapasitas, tipe servo dan parameternya, isi ulang (tidak melebihi kapasitas), dan koreksi stok. Setiap perubahan mencatat audit dengan before/after dan menaikkan versi katalog. Slot dengan stok di bawah 2 ditandai.
+- `/admin/vendings/products`: daftar, tambah (ID `PRD-0001` otomatis), edit nama, harga, dan deskripsi, aktif/nonaktif (tidak pernah dihapus), unggah dan hapus gambar.
+- Gambar diproses menjadi JPEG 160x160 dengan crop tengah, maksimal 20 KB, dan SHA-256 dihitung dari file hasil.
+- Diuji: 16 tes baru (`tests/test_web_vendings.py`), termasuk end-to-end katalog yang dibaca perangkat setelah diatur dari admin. Suite penuh 364 lulus, coverage 89,09%.
+- Belum: riwayat Sinkronisasi dengan `pending_sync_log`, perbandingan versi per perangkat dari heartbeat (hanya data mentah yang ditampilkan), dan modal HTMX.

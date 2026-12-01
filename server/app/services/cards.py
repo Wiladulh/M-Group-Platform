@@ -6,6 +6,7 @@ from app.errors import DomainError
 from app.models import Card, Member
 from app.services.audit import log_admin_action
 from app.services.cache_version import bump_member_cache_version
+from app.services.events import CacheInvalidateEvent
 
 DEACTIVATE_REASONS = ("lost", "damaged", "other")
 
@@ -50,6 +51,10 @@ def set_card_status(
     card.status = status
     session.flush()
     bump_member_cache_version(session, card.member_id)
+    if status == "INACTIVE":
+        session.info.setdefault("mgt_pending_events", []).append(
+            CacheInvalidateEvent(uid_list=[card.uid], all=False)
+        )
     log_admin_action(
         session,
         actor,

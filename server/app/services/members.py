@@ -7,6 +7,7 @@ from app.models import Card, Device, Member, Transaction
 from app.security.encryption import blind_index_nik, decrypt_nik, encrypt_nik
 from app.services.audit import log_admin_action
 from app.services.cache_version import bump_member_cache_version
+from app.services.events import CacheInvalidateEvent
 
 
 def _next_member_code(session: Session) -> str:
@@ -121,6 +122,12 @@ def change_member_status(
     session.flush()
     if previous != status:
         bump_member_cache_version(session, member.id)
+    if status == "SUSPENDED":
+        uids = list(session.scalars(select(Card.uid).where(Card.member_id == member.id)))
+        if uids:
+            session.info.setdefault("mgt_pending_events", []).append(
+                CacheInvalidateEvent(uid_list=uids, all=False)
+            )
     log_admin_action(
         session,
         actor,

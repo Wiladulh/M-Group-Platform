@@ -319,3 +319,9 @@
 - Penjualan produk: pembayaran tanpa `product_id` di `items_json` tidak dihitung.
 - Browser tidak bisa membaca nama printer. Hasil cetak menampilkan nama admin dan waktu cetak.
 - XLSX dibuat dari seluruh tab dengan filter yang sama. Grup Transaksi dan Top-up mengikuti pilihan grup saat ini.
+
+## Push WS (P15-h)
+- Kartu diubah ke `LOCKED` oleh sync tidak mengirim `cache.invalidate`. Kartu tetap ada di cache perangkat dan status dikirim lewat `card.status_changed`, seperti sebelumnya.
+- Saat member di-suspend, perangkat yang sedang offline tidak menerima pesan. Perangkat itu tetap menolak member saat sync karena `MEMBER_SUSPENDED`, dan cache versi di-bump agar perangkat mengambil ulang saat terhubung.
+- Ganti key tidak menutup koneksi lama secara otomatis di perangkat. Server menutup socket dengan kode 4003. Perangkat harus terhubung ulang memakai key baru. Key lama ditolak sejak request berikutnya.
+- Antrean broadcast memuat `(envelope, target, close_reason)`. Ini perubahan internal di `app/ws/broadcast.py`, tidak terlihat dari luar.

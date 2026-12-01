@@ -87,6 +87,15 @@ class ConnectionManager:
                 )
             )
 
+    async def kick(self, device_id_pk: int, reason: str) -> None:
+        """Close a device's live socket (key rotated or revoked). The device must reconnect with a valid key."""
+        ws = self._connections.get(device_id_pk)
+        if ws is None:
+            return
+        with suppress(Exception):
+            await ws.close(code=4003, reason=reason[:100])
+        await self.disconnect(device_id_pk, ws)
+
     async def send(self, device_id_pk: int, envelope: EnvelopeEnvelope) -> bool:
         ws = self._connections.get(device_id_pk)
         if ws is None:

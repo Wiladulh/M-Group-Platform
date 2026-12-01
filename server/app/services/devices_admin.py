@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.models import Device, VendingSlot
 from app.security.device_token import generate_device_token, hash_device_token
 from app.services.audit import log_admin_action
+from app.services.events import ForceDisconnectEvent
 
 CASHIER_MODES = ("manual", "scanner")
 DEVICE_ID_PATTERN = re.compile(r"^(CSH|VND)-(\d{3,})$")
@@ -133,6 +134,9 @@ def rotate_key(session: Session, device: Device, *, actor: str, ip: str | None) 
     device_key = generate_device_token()
     device.token_hash = hash_device_token(device_key)
     log_admin_action(session, actor, "DEVICE_KEY_ROTATED", "device", device.device_id, ip=ip)
+    session.info.setdefault("mgt_pending_events", []).append(
+        ForceDisconnectEvent(device_id_pk=device.id, reason="key_rotated")
+    )
     return device_key
 
 
@@ -143,6 +147,9 @@ def revoke(session: Session, device: Device, *, actor: str, ip: str | None) -> N
     device.status = "REVOKED"
     device.ws_connected = False
     log_admin_action(session, actor, "DEVICE_REVOKED", "device", device.device_id, ip=ip)
+    session.info.setdefault("mgt_pending_events", []).append(
+        ForceDisconnectEvent(device_id_pk=device.id, reason="revoked")
+    )
 
 
 def ensure_vending_slots(session: Session, device: Device, slot_count: int) -> None:

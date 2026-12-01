@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app import db
 from app.models import Device, DeviceEvent
+from app.services import task_status
 from app.services.alerts import fire_device_offline
 from app.services.settings import get_setting
 from app.ws.connection_manager import manager
@@ -80,4 +81,5 @@ async def offline_monitor_once(app) -> None:
 async def offline_monitor_loop(app) -> None:
     while True:
         await asyncio.sleep(10)
+        task_status.mark("offline_monitor")
         await offline_monitor_once(app)

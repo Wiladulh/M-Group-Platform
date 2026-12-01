@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app import db
 from app.models import CardBindSession
+from app.services import task_status
 from app.services.binding import ACTIVE_STATES, BindingService
 from app.ws.commands import send_bind_cancel
 
@@ -40,4 +41,5 @@ async def bind_expiry_once(app=None) -> int:
 async def bind_expiry_loop(app) -> None:
     while True:
         await asyncio.sleep(5)
+        task_status.mark("binding_expiry")
         await bind_expiry_once(app)

@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app import db
 from app.models import Transaction
+from app.services import task_status
 from app.services.ledger import LedgerError, LedgerService
 
 logger = logging.getLogger(__name__)
@@ -55,6 +56,7 @@ async def pending_dispense_monitor_once() -> int:
 async def pending_dispense_monitor_loop(application) -> None:
     """Run the stale dispense refund monitor until application shutdown."""
     while True:
+        task_status.mark("pending_dispense")
         try:
             await pending_dispense_monitor_once()
         except asyncio.CancelledError:

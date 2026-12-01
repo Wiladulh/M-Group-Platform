@@ -65,6 +65,8 @@ def get_device_config(
         offline_txn_max=int(effective["offline_txn_max"]),
         offline_card_cap=int(effective["offline_card_cap"]),
         offline_hold_mode=str(effective["offline_hold_mode"]),
+        offline_max_window_h=int(get_setting(session, "offline_max_window_h", 24)),
+        offline_queue_max=int(get_setting(session, "offline_queue_max", 500)),
         catalog_version=catalog_version,
         server_time_utc=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         device_config_overrides=overrides,

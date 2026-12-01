@@ -1,0 +1,49 @@
+{% extends "admin/base_admin.html" %}
+{% block content %}
+{% include "admin/settings/_tabs.html" %}
+<h1 class="mb-4 text-2xl font-semibold">Audit log</h1>
+<form method="get" action="/admin/settings/audit" class="mb-4 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-3 lg:grid-cols-6">
+  <label>Aktor<input name="actor" value="{{ filters.actor }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label>Aksi
+    <select name="action" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
+      <option value="">Semua</option>
+      {% for a in actions %}<option value="{{ a }}" {% if filters.action == a %}selected{% endif %}>{{ a }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Entitas<input name="entity" value="{{ filters.entity }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label>Dari (WIB)<input type="date" name="date_from" value="{{ filters.date_from }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label>Sampai (WIB)<input type="date" name="date_to" value="{{ filters.date_to }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <div class="flex items-end"><button class="rounded-lg border border-slate-300 px-4 py-1.5">Terapkan</button></div>
+</form>
+<p class="mb-3 text-sm text-slate-600">{{ data.total }} catatan · halaman {{ data.page }} dari {{ data.pages }}</p>
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="min-w-full text-sm">
+    <thead class="bg-slate-50 text-left"><tr><th class="p-2">Waktu (WIB)</th><th class="p-2">Aktor</th><th class="p-2">Aksi</th><th class="p-2">Entitas</th><th class="p-2">IP</th><th class="p-2">Detail</th></tr></thead>
+    <tbody>
+    {% for it in data['items'] %}
+      <tr class="border-t border-slate-100 align-top">
+        <td class="whitespace-nowrap p-2">{{ it.at }}</td>
+        <td class="p-2 font-mono text-xs">{{ it.actor }}</td>
+        <td class="p-2">{{ it.action }}</td>
+        <td class="p-2">{{ it.entity }} <span class="font-mono text-xs text-slate-500">{{ it.entity_id }}</span></td>
+        <td class="p-2 font-mono text-xs">{{ it.ip }}</td>
+        <td class="p-2">
+          {% if it.before or it.after %}
+          <details><summary class="cursor-pointer text-xs underline">Lihat</summary>
+            <pre class="mt-1 max-w-md overflow-x-auto rounded bg-slate-50 p-2 text-xs">{% if it.before %}sebelum: {{ it.before | tojson }}
+{% endif %}{% if it.after %}sesudah: {{ it.after | tojson }}{% endif %}</pre>
+          </details>
+          {% else %}<span class="text-slate-400">-</span>{% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="p-4 text-center text-slate-500">Tidak ada catatan.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="mt-4 flex gap-2 text-sm">
+  {% if data.page > 1 %}<a class="rounded border border-slate-300 px-3 py-1" href="?page={{ data.page - 1 }}&actor={{ filters.actor }}&action={{ filters.action }}&entity={{ filters.entity }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}">Sebelumnya</a>{% endif %}
+  {% if data.page < data.pages %}<a class="rounded border border-slate-300 px-3 py-1" href="?page={{ data.page + 1 }}&actor={{ filters.actor }}&action={{ filters.action }}&entity={{ filters.entity }}&date_from={{ filters.date_from }}&date_to={{ filters.date_to }}">Berikutnya</a>{% endif %}
+</div>
+{% endblock %}

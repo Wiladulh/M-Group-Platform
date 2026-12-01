@@ -165,3 +165,15 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Audit log: filter aktor, aksi (daftar dari nilai yang benar-benar ada), entitas, dan tanggal WIB. Paginasi 50 baris. Nilai before dan after dimasking untuk kunci yang mengandung pin, password, key, hash, nik, token, atau secret.
 - Diuji: 21 tes baru (`tests/test_admin_settings.py`). Suite penuh 385 lulus, coverage 89,36%.
 - Belum: halaman Reports dengan 8 tab.
+
+## P15-g — Reports (`/admin/reports`, spec §14.12)
+
+- Delapan tab: Transaksi, Top-up, Saldo Member, Penjualan Produk, Shortfall dan Kerugian, Antrean Bermasalah, Kartu Nonaktif (Offline), Uptime Perangkat.
+- Filter periode: Hari ini, Kemarin, 7 hari terakhir (default), 30 hari terakhir, Kustom (maksimal 366 hari). Batas hari WIB, disimpan UTC.
+- Pengelompokan: Transaksi (Tanggal, Perangkat, Member 50 teratas), Top-up (Tanggal, Admin, Operator, Cashier dengan WebUI sebagai bucket sendiri).
+- Saldo Member: pencarian dan urutan. Saldo sekarang tidak mengikuti periode. Total saldo beredar ditampilkan di atas tabel.
+- Shortfall: tombol Tandai selesai dengan catatan wajib (minimal 3 karakter), diaudit sebagai `SHORTFALL_RESOLVED`.
+- Export: CSV untuk tab aktif (UTF-8 BOM, header Indonesia, angka mentah). XLSX untuk semua tab, satu sheet per tab, kolom rupiah diformat. Nama file `mgroup-<tab>-<YYYYMMDD>-<YYYYMMDD>`.
+- Cetak: CSS cetak menyembunyikan sidebar dan tombol. Judul, periode, waktu cetak, dan nama pencetak ditampilkan.
+- Diuji: 17 tes baru (`tests/test_admin_reports.py`). Suite penuh 402 lulus, coverage 89,95%.
+- Belum: penolakan tanpa member (UID tidak dikenal) belum tampil di Antrean Bermasalah. Riwayat ada di `pending_sync_log.detail_json`.

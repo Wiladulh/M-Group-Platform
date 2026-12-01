@@ -1,0 +1,104 @@
+{% extends "admin/base_admin.html" %}
+{% block content %}
+<style>
+  .print-only { display: none; }
+  @media print {
+    aside, header, .no-print { display: none !important; }
+    main { padding: 0 !important; }
+    body { background: #fff !important; }
+    .print-only { display: block !important; }
+  }
+</style>
+
+<div class="mb-6 no-print"><h1 class="text-2xl font-semibold">Laporan</h1><p class="mt-1 text-sm text-slate-500">Dihitung di server untuk periode {{ period_label }}. Waktu WIB.</p></div>
+
+<div class="print-only mb-4">
+  <h1 class="text-xl font-semibold">Laporan {{ tab_label }}</h1>
+  <p class="text-sm">Periode: {{ period_label }}</p>
+  <p class="text-sm">Dicetak: {{ printed_at }} oleh {{ user.display_name }}</p>
+</div>
+
+{% if flash %}<div class="no-print mb-4 rounded border border-slate-300 bg-white p-3 text-sm">{{ flash }}</div>{% endif %}
+{% if notice %}<div class="no-print mb-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm">{{ notice }}</div>{% endif %}
+
+<nav class="no-print mb-4 flex flex-wrap gap-2 text-sm">
+  {% for key, label in tabs.items() %}
+  <a href="{{ tab_links[key] }}" class="rounded-lg px-3 py-1.5 {% if key == report.tab %}bg-slate-900 text-white{% else %}border border-slate-300 bg-white hover:bg-slate-100{% endif %}">{{ label }}</a>
+  {% endfor %}
+</nav>
+
+<form method="get" action="/admin/reports" class="no-print mb-4 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-3 lg:grid-cols-6">
+  <input type="hidden" name="tab" value="{{ report.tab }}">
+  <label>Periode
+    <select name="period" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
+      {% for key, label in periods.items() %}<option value="{{ key }}" {% if filters.period == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Dari<input type="date" name="from" value="{{ filters.date_from.isoformat() }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label>Sampai<input type="date" name="to" value="{{ filters.date_to.isoformat() }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  {% if groups %}
+  <label>Kelompokkan
+    <select name="group" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
+      {% for key, label in groups.items() %}<option value="{{ key }}" {% if group == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  {% if report.tab == "balances" %}
+  <label>Cari<input name="q" value="{{ q }}" placeholder="UID, nama, HP" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label>Urutkan
+    <select name="sort" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
+      {% for key, label in sorts.items() %}<option value="{{ key }}" {% if sort == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <div class="flex items-end"><button class="rounded-lg border border-slate-300 px-4 py-1.5">Terapkan</button></div>
+</form>
+
+<div class="no-print mb-4 flex flex-wrap items-center gap-2 text-sm">
+  <span class="text-slate-600">Export:</span>
+  <a class="rounded-lg border border-slate-300 px-3 py-1" href="/admin/reports/export?format=csv&{{ export_qs }}">CSV (tab ini)</a>
+  <a class="rounded-lg border border-slate-300 px-3 py-1" href="/admin/reports/export?format=xlsx&{{ export_qs }}">XLSX (semua tab)</a>
+  <button type="button" class="rounded-lg border border-slate-300 px-3 py-1" onclick="window.print()">Cetak</button>
+</div>
+
+<div class="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+  {% for label, value in report.summary %}
+  <div class="rounded-xl border border-slate-200 bg-white p-4"><div class="text-xs text-slate-500">{{ label }}</div><div class="mt-1 text-lg font-semibold">{{ value }}</div></div>
+  {% endfor %}
+</div>
+
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="min-w-full text-sm">
+    <thead class="bg-slate-50 text-left">
+      <tr>
+        {% for h in report.table.headers %}<th class="p-2 {% if loop.index0 in report.table.money %}text-right{% endif %}">{{ h }}</th>{% endfor %}
+        {% if report.table.row_ids is not none %}<th class="p-2 no-print"></th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in display %}
+      <tr class="border-t border-slate-200">
+        {% for cell in row %}<td class="p-2 {% if loop.index0 in report.table.money %}text-right{% endif %}">{{ cell }}</td>{% endfor %}
+        {% if report.table.row_ids is not none %}
+        <td class="p-2 no-print">
+          {% set rid = report.table.row_ids[loop.index0] %}
+          {% if rid %}
+          <form method="post" action="/admin/reports/shortfall/{{ rid }}/resolve" class="flex flex-wrap gap-1">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="period" value="{{ filters.period }}">
+            <input type="hidden" name="from" value="{{ filters.date_from.isoformat() }}">
+            <input type="hidden" name="to" value="{{ filters.date_to.isoformat() }}">
+            <input name="note" required minlength="3" maxlength="500" placeholder="Catatan wajib" class="w-40 rounded border border-slate-300 px-2 py-1">
+            <button class="rounded border border-slate-300 px-2 py-1">Tandai selesai</button>
+          </form>
+          {% endif %}
+        </td>
+        {% endif %}
+      </tr>
+      {% else %}
+      <tr><td class="p-4 text-slate-500" colspan="{{ report.table.headers|length + (1 if report.table.row_ids is not none else 0) }}">Tidak ada data pada periode ini.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

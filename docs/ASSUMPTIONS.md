@@ -291,3 +291,13 @@
 - Mode Cashier yang diset admin disimpan di `reported_mode`. Heartbeat dari perangkat dapat menimpanya dengan mode yang dilaporkan perangkat. Perilaku ini perlu dicek saat perangkat nyata tersedia.
 - Nomor operator: maksimum + 1. Operator tidak pernah dihapus (hanya nonaktif), jadi nomor tidak dipakai ulang.
 - Operator yang dinonaktifkan tidak dapat top-up, tetapi riwayatnya tetap ada.
+
+## Vending admin (P15-e)
+- ID produk baru memakai format `PRD-####` (spec §14.11). Produk seed di `tools/seed_data.py` masih `SKU-###`. Keduanya valid karena hanya prefix `PRD-` yang dihitung untuk nomor berikutnya. Menyeragamkan seed ke `PRD-` bisa dilakukan nanti.
+- Mengganti produk di slot tidak mengubah stok. Admin harus mengoreksi stok atau mengisi ulang sendiri setelah mengganti produk, karena fisiknya berbeda.
+- Mengurangi jumlah slot ditolak bila slot yang dibuang masih berisi produk atau stok. Admin harus mengosongkan slot itu dulu.
+- Gambar disimpan di `MEDIA_DIR/products/<PRD-code>_<hash8>.jpg` (default `./media`). Spec menyebut `server/data/media/products/`; path ini bisa diatur lewat env tanpa mengubah kode.
+- Gambar lama dihapus setelah gambar baru tersimpan dan sebelum commit. Jika commit gagal, file baru bisa menjadi yatim. Dampaknya hanya ruang disk; file yatim tidak dipakai katalog.
+- Thumbnail di halaman admin memakai rute khusus admin, karena `/api/v1/media/products/...` membutuhkan token perangkat.
+- Sinkronkan sekarang menaikkan versi katalog. Push `catalog.changed` memakai subscriber `CatalogChangedEvent` yang sudah ada di `main.py`.
+- Deskripsi produk hanya untuk WebUI dan tidak dikirim ke perangkat (spec §14.11).

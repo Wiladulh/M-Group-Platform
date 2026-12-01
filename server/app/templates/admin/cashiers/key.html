@@ -8,5 +8,5 @@
   <div><dt class="text-slate-500">Device ID</dt><dd class="font-mono text-base">{{ device_id }}</dd></div>
   <div><dt class="text-slate-500">Device Key</dt><dd class="mt-1 break-all rounded bg-slate-100 p-2 font-mono text-base select-all">{{ device_key }}</dd></div>
 </dl>
-<a href="/admin/cashiers/{{ device_pk }}" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white">Lanjut ke detail</a>
+<a href="{{ detail_url or ("/admin/cashiers/" ~ device_pk) }}" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white">Lanjut ke detail</a>
 {% endblock %}

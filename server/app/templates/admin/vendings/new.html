@@ -1,0 +1,16 @@
+{% extends "admin/base_admin.html" %}
+{% block content %}
+<h1 class="mb-6 text-2xl font-semibold">Tambah mesin vending</h1>
+{% if errors and errors.form %}<div class="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2 text-sm text-rose-800">{{ errors.form }}</div>{% endif %}
+<form method="post" action="/admin/vendings" class="max-w-xl space-y-4 rounded-xl border border-slate-200 bg-white p-6 text-sm">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label class="block">Nama mesin<input name="name" required maxlength="120" value="{{ form.name }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label class="block">Lokasi<input name="location" maxlength="200" value="{{ form.location }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label class="block">Jumlah slot (1-16)<input name="slot_count" type="number" min="1" max="16" required value="{{ form.slot_count }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1"></label>
+  <label class="flex items-center gap-2"><input type="checkbox" name="offline_enabled" {% if form.offline_enabled %}checked{% endif %}> Aktifkan mode offline</label>
+  <div class="flex gap-2">
+    <button class="rounded-lg bg-slate-900 px-4 py-2 font-medium text-white">Simpan dan buat Device Key</button>
+    <a href="/admin/vendings" class="rounded-lg border border-slate-300 px-4 py-2">Batal</a>
+  </div>
+</form>
+{% endblock %}

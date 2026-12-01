@@ -282,3 +282,12 @@
 ## Seed slot (P15-c)
 - Seed membagi produk per perangkat vending secara berurutan (setengah pertama untuk VND-001, sisanya VND-002). Ini hanya data pengembangan, bukan konfigurasi produksi.
 - Stok awal seed 8 dan kapasitas 10. Nilai ini hanya untuk uji, tidak dari spec.
+
+## Cashier dan operator admin (P15-d)
+- Spec §14.4 menyebut modal HTMX untuk form singkat. Di sini tambah Cashier memakai halaman sendiri, dan form operator memakai `<details>` di halaman daftar. Alasan: menjaga implementasi sederhana sampai layout dasar stabil. Bisa dipindah ke modal nanti tanpa mengubah rute.
+- Device Key ditampilkan sekali di halaman khusus setelah dibuat atau diganti. Tidak ada cara mengambilnya lagi; kehilangan key berarti ganti key.
+- Ganti key langsung membuat key lama tidak valid pada request berikutnya. Koneksi WebSocket yang sudah terbuka tidak diputus paksa oleh langkah ini.
+- Cabut perangkat mengubah status menjadi REVOKED. Request berikutnya ditolak dengan 401. Riwayat dan baris perangkat tidak dihapus.
+- Mode Cashier yang diset admin disimpan di `reported_mode`. Heartbeat dari perangkat dapat menimpanya dengan mode yang dilaporkan perangkat. Perilaku ini perlu dicek saat perangkat nyata tersedia.
+- Nomor operator: maksimum + 1. Operator tidak pernah dihapus (hanya nonaktif), jadi nomor tidak dipakai ulang.
+- Operator yang dinonaktifkan tidak dapat top-up, tetapi riwayatnya tetap ada.

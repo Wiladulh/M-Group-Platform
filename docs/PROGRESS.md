@@ -136,3 +136,12 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - `tools/seed_data.py` kini membuat `vending_slots`: slot 1..`slot_count` setiap perangkat vending, diisi produk. VND-001 mendapat SKU-001..005 dan VND-002 mendapat SKU-006..010, stok 8, kapasitas 10.
 - Idempotent: menjalankan ulang tidak membuat duplikat.
 - Diuji: 2 tes baru (`tests/test_seed_data.py`), suite penuh 329 lulus. Diverifikasi juga di database baru: 10 slot, dan run kedua tidak menambah apa pun.
+
+## P15-d — Admin Cashier dan operator (branch `feat/cashier-admin`)
+
+- Halaman `/admin/cashiers`: daftar, tambah (`/new`), detail dengan konfigurasi, ganti Device Key, dan cabut perangkat. Riwayat komunikasi 50 terakhir dari `device_events`.
+- Halaman `/admin/cashiers/operators`: daftar operator, tambah, edit nama dan Cashier terikat, ganti PIN, buka kunci, aktif/nonaktif.
+- Layanan: `devices_admin.py` (ID berurutan, key sekali tampil, hanya hash disimpan) dan `operators_admin.py` (nomor otomatis, PIN 6 digit lewat `validate_operator_pin`, bindings).
+- Semua aksi tulis mencatat audit. PIN dan Device Key tidak pernah masuk audit.
+- Diuji: 19 tes (`tests/test_web_cashiers.py`). Suite penuh 348 lulus, coverage 89,45%.
+- Belum: Riwayat tab Top-up dan Operator Activity (belum ada query), push WebSocket saat cabut atau ganti key (koneksi aktif belum diputus paksa), halaman Vending.

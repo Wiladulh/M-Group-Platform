@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.services.settings import get_setting
 from app.db import get_session
 from app.models.admin import AdminUser
 from app.services.admin_auth import lookup_admin_session, touch_admin_session
@@ -22,7 +23,8 @@ def require_admin(request: Request, db: Session = Depends(get_session)) -> Admin
         if request.headers.get("HX-Request", "").lower() == "true":
             raise HTTPException(status_code=200, headers={"HX-Redirect": "/admin/login"})
         raise HTTPException(status_code=303, headers={"Location": "/admin/login"})
-    touch_admin_session(db, session, settings.session_idle_minutes)
+    idle_minutes = int(get_setting(db, "session_idle_min", settings.session_idle_minutes))
+    touch_admin_session(db, session, idle_minutes)
     db.commit()
     request.state.admin_session = session
     return user

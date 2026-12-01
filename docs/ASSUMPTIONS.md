@@ -301,3 +301,11 @@
 - Thumbnail di halaman admin memakai rute khusus admin, karena `/api/v1/media/products/...` membutuhkan token perangkat.
 - Sinkronkan sekarang menaikkan versi katalog. Push `catalog.changed` memakai subscriber `CatalogChangedEvent` yang sudah ada di `main.py`.
 - Deskripsi produk hanya untuk WebUI dan tidak dikirim ke perangkat (spec §14.11).
+
+## Settings (P15-f)
+- `session_idle_min` dibaca dari tabel `settings` pada setiap request admin. Cookie login tetap memakai `session_idle_minutes` dari env sebagai `max_age`. Akibatnya, sesi di server mengikuti nilai terbaru, tetapi cookie di browser baru ikut berubah setelah login ulang. Ini disengaja untuk menjaga perubahan kecil.
+- `config.changed` dikirim ke semua perangkat yang terhubung dan hanya berisi daftar key yang berubah. Perangkat wajib membaca ulang `GET /device/config`. Perangkat yang sedang offline akan mengambil nilai terbaru saat terhubung lagi.
+- Status tick background task menunjukkan loop masih berjalan, bukan bahwa setiap siklus berhasil. Error ditangani di masing-masing loop seperti sebelumnya.
+- Masking audit berdasarkan nama kunci. Nilai yang disimpan memang sudah tanpa PIN atau NIK, tetapi masking ini jaga-jaga untuk entri masa depan.
+- Aturan parameter: `topup_min` harus kelipatan Rp 1.000 dan tidak boleh melebihi `topup_max`. `offline_txn_max` tidak boleh melebihi `offline_card_cap`. Batas rentang per parameter ada di `app/services/parameters.py`.
+- Disk bebas dihitung dari folder server, bukan dari lokasi database atau media.

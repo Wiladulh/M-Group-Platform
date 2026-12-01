@@ -14,6 +14,7 @@ from app.errors import DomainError
 from app.logging import configure_logging
 from app.routers.admin_cashiers import router as admin_cashiers_router
 from app.routers.admin_ledger import router as admin_ledger_router
+from app.routers.admin_settings import router as admin_settings_router
 from app.routers.admin_vendings import router as admin_vendings_router
 from app.routers.cards import router as cards_router
 from app.routers.device import router as device_router
@@ -32,6 +33,7 @@ from app.services.events import (
     CacheUpdateEvent,
     CardStatusChangedEvent,
     CatalogChangedEvent,
+    ConfigChangedEvent,
     _bus,
 )
 from app.services.offline_monitor import offline_monitor_loop
@@ -173,12 +175,15 @@ def _broadcast_domain_event(event):
         )
     elif isinstance(event, CatalogChangedEvent):
         broadcast_bus.enqueue(EnvelopeEnvelope.build("catalog.changed", {"version": event.version}))
+    elif isinstance(event, ConfigChangedEvent):
+        broadcast_bus.enqueue(EnvelopeEnvelope.build("config.changed", {"keys": list(event.keys)}))
 
 
 _bus.subscribe(CacheUpdateEvent, _broadcast_domain_event)
 _bus.subscribe(CacheInvalidateEvent, _broadcast_domain_event)
 _bus.subscribe(CardStatusChangedEvent, _broadcast_domain_event)
 _bus.subscribe(CatalogChangedEvent, _broadcast_domain_event)
+_bus.subscribe(ConfigChangedEvent, _broadcast_domain_event)
 
 app.include_router(device_router)
 app.include_router(members_router)
@@ -190,5 +195,6 @@ app.include_router(topups_router)
 app.include_router(vending_router)
 app.include_router(admin_cashiers_router)
 app.include_router(admin_vendings_router)
+app.include_router(admin_settings_router)
 app.include_router(media_router)
 app.include_router(web_router)

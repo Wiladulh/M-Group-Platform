@@ -8,6 +8,7 @@ from sqlalchemy import update
 
 from app import db
 from app.models import AdminSession
+from app.services import task_status
 
 logger = logging.getLogger(__name__)
 ADMIN_SESSION_MONITOR_INTERVAL_S = 60
@@ -34,6 +35,7 @@ async def admin_session_monitor_once() -> int:
 async def admin_session_monitor_loop(application) -> None:
     """Run expired admin-session revocation until application shutdown."""
     while True:
+        task_status.mark("admin_session_monitor")
         try:
             await admin_session_monitor_once()
         except asyncio.CancelledError:

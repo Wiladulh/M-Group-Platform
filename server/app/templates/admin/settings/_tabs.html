@@ -1,0 +1,5 @@
+<nav class="mb-6 flex flex-wrap gap-2 text-sm">
+  {% for key, href, label in [("profile","/admin/settings/profile","Profil"),("password","/admin/settings/password","Ganti password"),("sessions","/admin/settings/sessions","Sesi login"),("system","/admin/settings/system","Informasi sistem"),("parameters","/admin/settings/parameters","Parameter"),("audit","/admin/settings/audit","Audit log")] %}
+  <a href="{{ href }}" class="rounded-lg px-3 py-1.5 {% if tab == key %}bg-slate-900 text-white{% else %}border border-slate-300{% endif %}">{{ label }}</a>
+  {% endfor %}
+</nav>

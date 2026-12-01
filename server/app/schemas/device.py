@@ -15,6 +15,8 @@ class DeviceConfigResponse(BaseModel):
     offline_txn_max: int
     offline_card_cap: int
     offline_hold_mode: str
+    offline_max_window_h: int = 24
+    offline_queue_max: int = 500
     catalog_version: int | None = None
     server_time_utc: str
     device_config_overrides: dict = Field(default_factory=dict)

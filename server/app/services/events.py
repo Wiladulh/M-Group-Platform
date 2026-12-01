@@ -43,6 +43,13 @@ class CatalogChangedEvent(DomainEvent):
 
 
 @dataclass(frozen=True, slots=True)
+class ConfigChangedEvent(DomainEvent):
+    """System parameters changed; devices re-read GET /device/config."""
+
+    keys: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class CacheInvalidateEvent(DomainEvent):
     """Invalidate one or more card UIDs in device-side caches."""
 

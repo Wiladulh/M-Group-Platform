@@ -154,3 +154,14 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Gambar diproses menjadi JPEG 160x160 dengan crop tengah, maksimal 20 KB, dan SHA-256 dihitung dari file hasil.
 - Diuji: 16 tes baru (`tests/test_web_vendings.py`), termasuk end-to-end katalog yang dibaca perangkat setelah diatur dari admin. Suite penuh 364 lulus, coverage 89,09%.
 - Belum: riwayat Sinkronisasi dengan `pending_sync_log`, perbandingan versi per perangkat dari heartbeat (hanya data mentah yang ditampilkan), dan modal HTMX.
+
+## P15-f — Settings: parameter, informasi sistem, audit log (branch `feat/settings-admin`)
+
+- `/admin/settings/profile`, `/system`, `/parameters` (GET dan POST), `/audit`. Tab navigasi juga dipasang di halaman password dan sesi.
+- Parameter §10.7 dibaca dari tabel `settings` dengan validasi rentang dan aturan lintas-field. Simpan hanya menulis nilai yang berubah, mencatat audit `PARAMETERS_UPDATED` (before/after), dan mengirim `config.changed` ke semua perangkat terhubung.
+- Wiring: `session_idle_min` sekarang dipakai untuk sliding expiry sesi admin di setiap request. Sebelumnya masih dari env. `GET /device/config` juga menambah `offline_max_window_h` dan `offline_queue_max`.
+- System Information: versi aplikasi (dari `pyproject.toml`), versi API, schema Alembic, waktu server UTC dan WIB, uptime, status database dan ukuran file, jumlah koneksi WebSocket, disk bebas, ringkasan perangkat, parameter offline efektif, dan backup terakhir dari `last_backup.json`.
+- Status background task: setiap loop mencatat tick setelah satu siklus (`task_status.mark`).
+- Audit log: filter aktor, aksi (daftar dari nilai yang benar-benar ada), entitas, dan tanggal WIB. Paginasi 50 baris. Nilai before dan after dimasking untuk kunci yang mengandung pin, password, key, hash, nik, token, atau secret.
+- Diuji: 21 tes baru (`tests/test_admin_settings.py`). Suite penuh 385 lulus, coverage 89,36%.
+- Belum: halaman Reports dengan 8 tab.

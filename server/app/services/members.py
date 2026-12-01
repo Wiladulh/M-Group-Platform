@@ -153,7 +153,9 @@ def reveal_nik(session: Session, member: Member, actor: str = "admin") -> str:
     return plain
 
 
-def member_detail_summary(session: Session, member: Member) -> dict:
+def member_detail_summary(
+    session: Session, member: Member, page: int = 1, per_page: int = 50
+) -> dict:
     """Collect card history and finance totals for the member detail page (spec 14.7 B-D)."""
     cards = session.scalars(
         select(Card).where(Card.member_id == member.id).order_by(Card.id.desc())
@@ -179,12 +181,19 @@ def member_detail_summary(session: Session, member: Member) -> dict:
             Transaction.status == "COMPLETED",
         )
     )
+    history_total = (
+        session.scalar(select(func.count(Transaction.id)).where(Transaction.member_id == member.id))
+        or 0
+    )
+    history_pages = max(1, -(-history_total // per_page))
+    page = min(max(1, page), history_pages)
     history = session.execute(
         select(Transaction, Device.name, Device.device_id)
         .outerjoin(Device, Device.id == Transaction.device_id)
         .where(Transaction.member_id == member.id)
         .order_by(Transaction.occurred_at.desc(), Transaction.id.desc())
-        .limit(50)
+        .offset((page - 1) * per_page)
+        .limit(per_page)
     ).all()
     return {
         "cards": cards,
@@ -192,4 +201,7 @@ def member_detail_summary(session: Session, member: Member) -> dict:
         "total_topup": int(total_topup or 0),
         "total_spending": int((payments or 0) - (refunds or 0)),
         "history": history,
+        "history_total": int(history_total),
+        "history_page": page,
+        "history_pages": history_pages,
     }

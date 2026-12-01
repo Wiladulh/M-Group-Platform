@@ -325,3 +325,8 @@
 - Saat member di-suspend, perangkat yang sedang offline tidak menerima pesan. Perangkat itu tetap menolak member saat sync karena `MEMBER_SUSPENDED`, dan cache versi di-bump agar perangkat mengambil ulang saat terhubung.
 - Ganti key tidak menutup koneksi lama secara otomatis di perangkat. Server menutup socket dengan kode 4003. Perangkat harus terhubung ulang memakai key baru. Key lama ditolak sejak request berikutnya.
 - Antrean broadcast memuat `(envelope, target, close_reason)`. Ini perubahan internal di `app/ws/broadcast.py`, tidak terlihat dari luar.
+
+## Riwayat Cashier dan paginasi member (P15-i)
+- Aktivitas operator dihitung dari top-up yang berstatus COMPLETED dan diproses operator di perangkat tersebut. Top-up yang sudah dibatalkan tidak dihitung. Operator yang terikat tetapi belum pernah top-up tidak tampil.
+- Riwayat top-up Cashier hanya memuat top-up dari perangkat itu (`topup_requests.device_id`). Penarikan atau koreksi saldo tidak termasuk.
+- Paginasi riwayat member dihitung dari seluruh transaksi member. Halaman default tetap 1 dan route lain yang memanggil `_detail_context` tidak berubah.

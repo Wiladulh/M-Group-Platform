@@ -169,10 +169,15 @@ def _member_or_404(db: Session, member_id: int):
 
 
 def _detail_context(
-    db: Session, user, member, flash: str | None = None, revealed: str | None = None
+    db: Session,
+    user,
+    member,
+    flash: str | None = None,
+    revealed: str | None = None,
+    page: int = 1,
 ) -> dict:
     """Build the member detail template context with a fresh CSRF token."""
-    summary = member_detail_summary(db, member)
+    summary = member_detail_summary(db, member, page=page)
     return {
         "user": user,
         "active": "members",
@@ -188,15 +193,22 @@ def _detail_context(
 def member_detail(
     request: Request,
     member_id: int,
+    history_page: int = Query(default=1, ge=1, alias="page"),
     user=Depends(require_admin),  # noqa: B008
     db: Session = Depends(get_session),  # noqa: B008
 ):
-    """Render the member detail page: identity, card, finance, and activity."""
+    """Render the member detail page: identity, card, finance, and paginated activity."""
     member = _member_or_404(db, member_id)
     return templates.TemplateResponse(
         request,
         "admin/members/detail.html",
-        _detail_context(db, user, member, flash=request.query_params.get("flash")),
+        _detail_context(
+            db,
+            user,
+            member,
+            flash=request.query_params.get("flash"),
+            page=history_page,
+        ),
     )
 
 

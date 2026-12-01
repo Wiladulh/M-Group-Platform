@@ -309,3 +309,13 @@
 - Masking audit berdasarkan nama kunci. Nilai yang disimpan memang sudah tanpa PIN atau NIK, tetapi masking ini jaga-jaga untuk entri masa depan.
 - Aturan parameter: `topup_min` harus kelipatan Rp 1.000 dan tidak boleh melebihi `topup_max`. `offline_txn_max` tidak boleh melebihi `offline_card_cap`. Batas rentang per parameter ada di `app/services/parameters.py`.
 - Disk bebas dihitung dari folder server, bukan dari lokasi database atau media.
+
+## Reports (P15-g)
+- "UID member" pada laporan adalah `member_code` (format MG-A00001), bukan UID kartu. Kartu tidak dipetakan di laporan.
+- Top-up dihitung berdasarkan `created_at`, transaksi berdasarkan `occurred_at` (waktu dari perangkat, sesuai ledger).
+- Pemakaian member = pembayaran COMPLETED pada periode. Refund tidak mengurangi pemakaian. Pembayaran yang dibatalkan refund dihitung dua kali sebagai pembayaran dan refund, seperti di tab Transaksi.
+- Shortfall: kartu OPEN dihitung untuk semua waktu di ringkasan. Daftar mengikuti periode. Kasus OPEN dari periode lama tetap terlihat di ringkasan dan dapat diselesaikan.
+- Uptime: status awal sebelum periode dianggap online. Outage yang mulai sebelum periode tidak dihitung. Perangkat tanpa kejadian dan belum pernah terhubung ditampilkan "-". Outage yang masih berjalan dihitung sampai akhir periode atau sekarang, mana yang lebih awal.
+- Penjualan produk: pembayaran tanpa `product_id` di `items_json` tidak dihitung.
+- Browser tidak bisa membaca nama printer. Hasil cetak menampilkan nama admin dan waktu cetak.
+- XLSX dibuat dari seluruh tab dengan filter yang sama. Grup Transaksi dan Top-up mengikuti pilihan grup saat ini.

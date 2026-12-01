@@ -14,6 +14,7 @@ from app.errors import DomainError
 from app.logging import configure_logging
 from app.routers.admin_cashiers import router as admin_cashiers_router
 from app.routers.admin_ledger import router as admin_ledger_router
+from app.routers.admin_reports import router as admin_reports_router
 from app.routers.admin_settings import router as admin_settings_router
 from app.routers.admin_vendings import router as admin_vendings_router
 from app.routers.cards import router as cards_router
@@ -196,5 +197,6 @@ app.include_router(vending_router)
 app.include_router(admin_cashiers_router)
 app.include_router(admin_vendings_router)
 app.include_router(admin_settings_router)
+app.include_router(admin_reports_router)
 app.include_router(media_router)
 app.include_router(web_router)

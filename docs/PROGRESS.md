@@ -206,3 +206,12 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Heartbeat mengikat `hw_mac` pada pengiriman pertama, dengan nilai huruf besar. MAC yang berbeda ditolak `HARDWARE_MISMATCH` (409). MAC yang sudah dipakai perangkat lain ditolak `HARDWARE_ALREADY_BOUND` (409). Heartbeat tanpa MAC tidak mengubah ikatan.
 - Migrasi `0009`: unique index parsial pada `devices.hw_mac`. Diuji upgrade, downgrade, dan upgrade ulang dari database kosong.
 - Diuji: 6 tes baru (`tests/test_hardware_identity.py`). Suite penuh 428 lulus, coverage 90,19%.
+
+## P16-b — Dashboard: Most Used Vending dan pemilih periode (adopsi WebUI v1, per layar)
+
+- Ditambahkan panel "Most Used Vending" di `/admin` (spec §14.6): peringkat mesin vending berdasarkan pembelian `PAYMENT` berstatus `COMPLETED`.
+- Pemilih periode memakai 7 dan 30 hari sesuai spec §14.6, bukan rentang 1d–1y dari v1.
+- Layanan baru `app/services/dashboard_stats.py`. Route `/admin` menerima `?days=` dan nilai selain 7/30 jatuh ke 7.
+- Diuji: 4 tes baru (`tests/test_dashboard_vending.py`). Suite penuh lulus, coverage 90,37%.
+- Belum dicakup: grafik 4-chart dari spec §14.6 (`/admin/dashboard/charts`) dan fragmen HTMX. Ini kekurangan terhadap spec yang sudah ada sebelumnya, bukan bagian dari adopsi v1.
+- Promosi dikeluarkan dari cakupan atas keputusan pemilik.

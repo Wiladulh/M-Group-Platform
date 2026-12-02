@@ -248,3 +248,10 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Pin Cashier dan Vending dari spec §6.1, §6.2, dan §9.1 ditulis sebagai header konstanta (`pins_cashier.h`, `pins_vending.h`).
 - Verifikasi: tes native g++ `-Werror`, 158 cek lulus. Build ESP32 tidak dijalankan sesuai keputusan pemilik untuk tahap ini.
 - Belum ada: verifikasi PIN PBKDF2, penulisan file dan fsync, WiFi, WebSocket, HTTP, sinkronisasi batch, state machine Cashier dan Vending, portal provisioning, dan `platformio.ini`.
+
+## P17-b — Alur bayar Cashier (spec 6.5 dan 6.6)
+
+- `firmware-cashier/core/cashier_pay`: alur mode manual dengan `ServerLink` dan `Clock` sebagai antarmuka. Kirim ulang dengan `txn_uuid` yang sama maksimal 3 kali dalam 15 detik. Jika tanpa balasan, status diperiksa. Jika status tetap tidak diketahui, alur offline dicoba. Jika tetap tidak memenuhi syarat, layar menampilkan `STATUS TIDAK PASTI`.
+- Saat pembayaran online berhasil, entry cache diperbarui dengan saldo baru (spec 10.1).
+- Tes host: 39 cek lulus, termasuk jendela 15 detik, status yang dikonfirmasi server, kunci PIN lokal, dan kartu nonaktif. Dijalankan juga dengan AddressSanitizer dan UBSan tanpa error.
+- Belum ada: adaptor HTTP ke server sungguhan, layar, NFC, keypad, dan PBKDF2 di ESP32. Tes terhadap server lokal adalah langkah berikutnya.

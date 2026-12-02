@@ -240,3 +240,11 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Ditambahkan: `server/Dockerfile`, `server/docker-compose.yml`, `server/.dockerignore`. Image dijalankan sebagai user non-root, dan migrasi berjalan saat start.
 - Belum dikerjakan: screenshot WebUI per menu pada 1280 dan 390 px (Playwright), state machine transaksi dan binding sebagai Mermaid, dan `BOM` dengan jumlah dan harga.
 - Belum diverifikasi: build image dan `docker compose up`. Daemon Docker tidak tersedia di lingkungan ini.
+
+## P17-a — firmware-common: mesin offline (spec §10), ditulis ulang tanpa kode M-Group
+
+- Ditulis dari spec, bukan dari M-Group. Kode v2 M-Group memakai `/api/v2` dan `X-Device-Key`, dan tidak dipakai sebagai logika.
+- Modul: aturan pembayaran offline 1–7 berurutan (`mgroup_offline_policy`), cache 100 member dan kunci PIN lokal 3 kegagalan (`mgroup_member_cache`), antrean `payload|crc32` dengan `offline_spent_local` (`mgroup_pending_queue`), dan util MAC, `txn_uuid`, CRC-32 (`mgroup_util`).
+- Pin Cashier dan Vending dari spec §6.1, §6.2, dan §9.1 ditulis sebagai header konstanta (`pins_cashier.h`, `pins_vending.h`).
+- Verifikasi: tes native g++ `-Werror`, 158 cek lulus. Build ESP32 tidak dijalankan sesuai keputusan pemilik untuk tahap ini.
+- Belum ada: verifikasi PIN PBKDF2, penulisan file dan fsync, WiFi, WebSocket, HTTP, sinkronisasi batch, state machine Cashier dan Vending, portal provisioning, dan `platformio.ini`.

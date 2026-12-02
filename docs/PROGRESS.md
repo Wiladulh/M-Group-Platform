@@ -191,3 +191,11 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Detail Cashier: menambah **Riwayat top-up** (50 terakhir: waktu WIB, member, nominal, operator, status) dan **Aktivitas operator** (jumlah top-up selesai, total nominal, dan waktu terakhir per operator).
 - Detail member: riwayat saldo dipaginasi 50 baris per halaman dengan `?page=N`. Halaman di luar rentang dibatasi ke halaman terakhir.
 - Diuji: 5 tes baru (`tests/test_cashier_history.py`). Suite penuh 416 lulus, coverage 90,20%.
+
+## P15-j — Skenario simulator: pembayaran online, offline -> sync, shortfall (acceptance §16.14)
+
+- `tools/device_simulator.py pay`: satu pembayaran online lewat `POST /api/v1/payments`. PIN dibaca dari `CARD_PIN`.
+- `tools/device_simulator.py offline`: membaca member cache, mengirim batch offline dengan `offline_ts` berurutan (default dikirim terbalik untuk menguji pengurutan server), mencocokkan setiap item dengan rantai saldo, lalu mengirim ulang batch yang sama. Hasilnya PASS atau FAIL per item dan exit code 1 bila ada yang gagal.
+- Diuji in-process lewat `TestClient` (`tests/test_device_simulator.py`, 6 tes): urutan waktu diterapkan walaupun batch dikirim terbalik, shortfall menjadi `REJECTED` dengan `INSUFFICIENT_AT_SYNC`, kirim ulang tidak mendebit dua kali, retry pembayaran online dengan `txn_uuid` sama hanya sekali debit, dan PIN salah tidak mendebit.
+- Suite penuh 422 lulus, coverage 90,22%.
+- Belum otomatis: binding via WS dan reconnect WS (`ws` dan `reconnect`) sudah diuji manual terhadap uvicorn, belum masuk tes otomatis.

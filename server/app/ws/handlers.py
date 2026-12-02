@@ -14,6 +14,7 @@ from app.errors import DomainError
 from app.models import CardBindSession, Device, Member
 from app.security.device_token import verify_device_token
 from app.services.binding import BindingService
+from app.services.device_heartbeat import bind_hardware
 from app.ws.commands import send_bind_cancel, send_bind_done, send_bind_error, send_bind_start
 from app.ws.connection_manager import manager
 from app.ws.heartbeat import heartbeat
@@ -53,12 +54,22 @@ async def ws_device_endpoint(websocket: WebSocket) -> None:
                 await websocket.close(code=4003, reason="unauthorized")
                 return
             device_pk = device.id
-            device.last_seen_at = datetime.now(UTC)
-            device.last_ip = websocket.client.host if websocket.client else None
-            device.fw_version = hello.fw_version
-            if hello.mode is not None and device.type == "cashier":
-                device.reported_mode = hello.mode
-            session.commit()
+            try:
+                bind_hardware(session, device, hello.hw_mac)
+            except DomainError as exc:
+                session.rollback()
+                hardware_error = exc.code
+            else:
+                hardware_error = None
+                device.last_seen_at = datetime.now(UTC)
+                device.last_ip = websocket.client.host if websocket.client else None
+                device.fw_version = hello.fw_version
+                if hello.mode is not None and device.type == "cashier":
+                    device.reported_mode = hello.mode
+                session.commit()
+        if hardware_error is not None:
+            await websocket.close(code=4003, reason=hardware_error[:100])
+            return
 
         await manager.connect(device_pk, websocket)
         heartbeat.record_ping(device_pk)

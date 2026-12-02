@@ -350,3 +350,7 @@
 - Bucket harian memakai WIB. Pengelompokan dilakukan di Python dari baris transaksi dalam rentang, sudah cukup untuk skala sekarang.
 - Online: `ws_connected` dan `last_seen_at` dalam 30 detik terakhir. Ini berbeda dari `ws_connected` saja yang dipakai sebelumnya.
 - Recent Activity memakai semua action audit log. Action tanpa label tampil dengan nama aslinya.
+
+## MAC di WebSocket hello (P16-d)
+- Heartbeat dan hello memakai aturan ikatan yang sama. Firmware yang mengirim MAC di kedua jalur tidak akan saling bertentangan.
+- Penolakan karena MAC tidak mengubah status perangkat. Perangkat tetap ACTIVE, dan admin harus memeriksa penyebabnya.

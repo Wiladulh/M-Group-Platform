@@ -226,3 +226,10 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Alert hanya tampil bila jumlahnya > 0: shortfall OPEN, slot stok < 2, perangkat offline lama, kartu LOCKED. Antrean bermasalah belum disertakan.
 - Diuji: 10 tes baru (`tests/test_dashboard_charts.py`), dua tes lama di `tests/test_web_dashboard.py` disesuaikan dengan definisi kartu spec. Suite penuh lulus, coverage 90,40%.
 - Belum dicakup: durasi sejak status berubah pada tabel perangkat, dan antrean bermasalah pada alert.
+
+## P16-d — MAC chip di WebSocket hello (spec §13)
+
+- `hello` menerima `hw_mac` opsional. Nilai pertama diikat dalam huruf besar, sama dengan jalur heartbeat (P16-a).
+- MAC berbeda ditolak dengan close code 4003 dan alasan `HARDWARE_MISMATCH`. MAC milik perangkat lain ditolak dengan `HARDWARE_ALREADY_BOUND`. Dalam kedua kasus, `last_seen_at` tidak diperbarui dan koneksi tidak didaftarkan.
+- Hello tanpa MAC tetap diterima dan tidak mengubah ikatan yang ada.
+- Diuji: 4 tes baru (`tests/test_ws_hello_hardware.py`). Ini tes handshake WebSocket otomatis pertama. Suite penuh lulus.

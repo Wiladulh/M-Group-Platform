@@ -1,0 +1,10 @@
+.env
+*.db
+.venv
+.pytest_cache
+.ruff_cache
+.coverage
+mgroup_server.egg-info
+__pycache__
+tests
+data

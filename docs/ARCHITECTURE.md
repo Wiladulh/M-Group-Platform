@@ -61,3 +61,53 @@ All four workers are created by the FastAPI lifespan and cancelled together duri
 | `admin_session_monitor_loop` | 60 s | Revoke administrator sessions whose expiry time has passed |
 
 The dispense worker rechecks the transaction status inside the ledger transaction before crediting a refund. It changes the original row to `DISPENSE_FAILED` and creates one linked `REFUND` / `CREDIT` row atomically; repeated scans return the existing linked refund and do not credit the balance twice. The admin-session worker updates only rows with `revoked_at IS NULL` and an expired `expires_at`, making repeated cycles safe.
+
+## Pay flow online (P16-e)
+
+```mermaid
+sequenceDiagram
+  participant C as Cashier/Vending
+  participant S as Server
+  participant L as Ledger
+  C->>S: POST /api/v1/payments (txn_uuid, uid, amount, ts, pin)
+  S->>S: cek PIN, clock skew, kartu, status member
+  alt saldo cukup
+    S->>L: debit (PENDING_DISPENSE untuk vending)
+    S-->>C: 200 COMPLETED / PENDING_DISPENSE
+  else saldo kurang
+    S-->>C: 409 INSUFFICIENT_BALANCE
+  end
+  Note over C,S: txn_uuid unik. Pengulangan mengembalikan hasil asli (DUPLICATE_TXN).
+```
+
+## Offline sync
+
+```mermaid
+sequenceDiagram
+  participant C as Perangkat offline
+  participant S as Server
+  C->>S: POST /api/v1/device/sync (maks 50 item)
+  loop tiap item
+    S->>S: cek txn_uuid, kartu, status member, saldo
+    alt diterima
+      S-->>C: ACCEPTED
+    else sudah ada
+      S-->>C: DUPLICATE
+    else ditolak
+      S-->>C: REJECTED (INSUFFICIENT_AT_SYNC, CARD_UNKNOWN, MEMBER_SUSPENDED, CLOCK_SKEW_OFFLINE)
+    end
+  end
+```
+
+## Member cache dan allowance
+
+```mermaid
+flowchart TD
+  A[Pembayaran COMPLETED di perangkat] --> B[Kartu masuk cache perangkat]
+  B --> C[GET /api/v1/device/member-cache?since=N]
+  C --> D{Versi entri berubah?}
+  D -- ya --> E[Perangkat memperbarui saldo snapshot dan allowance]
+  D -- tidak --> F[Tidak ada perubahan]
+  G[Suspend, deaktivasi kartu, atau penyesuaian saldo] --> H[Versi cache dinaikkan dan cache.invalidate dikirim]
+  H --> C
+```

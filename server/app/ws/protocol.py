@@ -58,6 +58,7 @@ class HelloData(BaseModel):
     token: str
     fw_version: str
     mode: str | None = None
+    hw_mac: str | None = Field(default=None, pattern=r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 
 
 class HelloOkData(BaseModel):

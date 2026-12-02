@@ -1,0 +1,10 @@
+{% if alerts %}
+<div class="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4" role="status">
+  <h2 class="mb-2 font-semibold text-amber-900">Perhatian</h2>
+  <ul class="space-y-1 text-sm">
+    {% for item in alerts %}
+    <li><a href="{{ item.href }}" class="underline">{{ item.label }}</a>: {{ item.count }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}

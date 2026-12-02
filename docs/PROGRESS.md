@@ -215,3 +215,14 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Diuji: 4 tes baru (`tests/test_dashboard_vending.py`). Suite penuh lulus, coverage 90,37%.
 - Belum dicakup: grafik 4-chart dari spec §14.6 (`/admin/dashboard/charts`) dan fragmen HTMX. Ini kekurangan terhadap spec yang sudah ada sebelumnya, bukan bagian dari adopsi v1.
 - Promosi dikeluarkan dari cakupan atas keputusan pemilik.
+
+## P16-c — Dashboard lengkap sesuai spec §14.6
+
+- Kartu: "Transaksi Hari Ini" sekarang menghitung `PAYMENT` `COMPLETED` saja (spec), dengan catatan total nominal. Cashier dan Vending menampilkan jumlah online.
+- Grafik 4 (Chart.js lokal, `app/static/vendor/chart.umd.js`): aktivitas harian, nilai transaksi harian, nilai top-up harian, dan transaksi per device. Rentang 7 atau 30 hari, default 7, hari tanpa data bernilai 0. Data dari `GET /admin/dashboard/charts?days=`.
+- Fragmen HTMX (`htmx.min.js` lokal): `/admin/dashboard/cards` dan `/alerts` diperbarui tiap 30 detik, `/admin/dashboard/devices` tiap 10 detik. `/activity` dimuat bersama halaman.
+- Recent Activity: 15 baris gabungan dari transaksi dan audit log, terbaru di atas.
+- Status perangkat: Online berarti WebSocket terhubung dan ping terakhir ≤ 30 detik. Baris merah jika offline lebih lama dari `device_offline_alert_s`.
+- Alert hanya tampil bila jumlahnya > 0: shortfall OPEN, slot stok < 2, perangkat offline lama, kartu LOCKED. Antrean bermasalah belum disertakan.
+- Diuji: 10 tes baru (`tests/test_dashboard_charts.py`), dua tes lama di `tests/test_web_dashboard.py` disesuaikan dengan definisi kartu spec. Suite penuh lulus, coverage 90,40%.
+- Belum dicakup: durasi sejak status berubah pada tabel perangkat, dan antrean bermasalah pada alert.

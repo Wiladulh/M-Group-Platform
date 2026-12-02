@@ -5,21 +5,30 @@
   <span class="text-sm text-slate-500">Administrator: {{ user.display_name }}</span>
 </div>
 
-<section aria-label="Ringkasan" class="mb-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-  {% for label, value, detail in [
-    ("Total Members", total_members, "Member terdaftar"),
-    ("Total Balance", "Rp " ~ "{:,.0f}".format(total_balance), "Saldo seluruh member"),
-    ("Total Cashier", total_cashier, "Perangkat cashier"),
-    ("Total Vending", total_vending, "Perangkat vending"),
-    ("Transaksi Hari Ini", transactions_today, "Semua transaksi hari ini"),
-    ("Topup Hari Ini", "Rp " ~ "{:,.0f}".format(topups_today), "Total nominal topup selesai")
-  ] %}
-  <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-    <p class="text-sm font-medium text-slate-500">{{ label }}</p>
-    <p class="mt-2 text-2xl font-semibold tabular-nums" data-card="{{ label|lower|replace(' ', '-') }}">{{ value }}</p>
-    <p class="mt-1 text-xs text-slate-400">{{ detail }}</p>
-  </article>
-  {% endfor %}
+<div id="dash-alerts" hx-get="/admin/dashboard/alerts" hx-trigger="every 30s" hx-swap="innerHTML">
+  {% include "admin/dashboard/_alerts.html" %}
+</div>
+
+<section aria-label="Ringkasan" class="mb-8" id="dash-cards" hx-get="/admin/dashboard/cards" hx-trigger="every 30s" hx-swap="innerHTML">
+  {% include "admin/dashboard/_cards.html" %}
+</section>
+
+<section class="mb-8" aria-labelledby="charts-title">
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <h2 id="charts-title" class="text-lg font-semibold">Grafik transaksi</h2>
+    <div class="flex gap-2" role="group" aria-label="Rentang grafik">
+      {% for option in (7, 30) %}
+      <button type="button" data-range="{{ option }}" class="rounded-md border px-3 py-1 text-sm {% if option == days %}border-slate-900 bg-slate-900 text-white{% else %}border-slate-200 bg-white text-slate-700 hover:bg-slate-50{% endif %}" aria-pressed="{{ 'true' if option == days else 'false' }}">{{ option }} hari</button>
+      {% endfor %}
+    </div>
+  </div>
+  <p id="chart-empty" class="mb-3 text-sm text-slate-500" hidden>Belum ada data</p>
+  <div class="grid gap-4 lg:grid-cols-2">
+    <div class="rounded-xl border border-slate-200 bg-white p-4"><h3 class="mb-2 text-sm font-medium text-slate-600">Aktivitas transaksi harian</h3><canvas id="chart-count" height="180" aria-label="Jumlah transaksi per hari"></canvas></div>
+    <div class="rounded-xl border border-slate-200 bg-white p-4"><h3 class="mb-2 text-sm font-medium text-slate-600">Nilai transaksi harian</h3><canvas id="chart-value" height="180" aria-label="Nilai transaksi per hari"></canvas></div>
+    <div class="rounded-xl border border-slate-200 bg-white p-4"><h3 class="mb-2 text-sm font-medium text-slate-600">Nilai top-up harian</h3><canvas id="chart-topup" height="180" aria-label="Nilai top-up per hari"></canvas></div>
+    <div class="rounded-xl border border-slate-200 bg-white p-4"><h3 class="mb-2 text-sm font-medium text-slate-600">Transaksi per device</h3><canvas id="chart-devices" height="180" aria-label="Transaksi per device"></canvas></div>
+  </div>
 </section>
 
 <section class="mb-8" aria-labelledby="most-used-title">
@@ -50,33 +59,80 @@
 
 <section class="mb-8">
   <div class="mb-3 flex items-center justify-between"><h2 class="text-lg font-semibold">Recent Activity</h2><span class="text-xs text-slate-500">15 aktivitas terbaru</span></div>
-  <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-    <table class="w-full text-left text-sm">
-      <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="p-3">Waktu</th><th class="p-3">Aksi</th><th class="p-3">Entitas</th><th class="p-3">Actor</th></tr></thead>
-      <tbody>
-      {% for item in activity %}
-        <tr class="border-t border-slate-100"><td class="whitespace-nowrap p-3 text-slate-500">{{ item.created_at }}</td><td class="p-3 font-medium">{{ item.action }}</td><td class="p-3">{{ item.entity }}{% if item.entity_id %} #{{ item.entity_id }}{% endif %}</td><td class="p-3">{{ item.actor_type }}{% if item.actor_id %} · {{ item.actor_id }}{% endif %}</td></tr>
-      {% else %}
-        <tr><td colspan="4" class="p-5 text-center text-slate-500">Belum ada aktivitas</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  {% include "admin/dashboard/_activity.html" %}
 </section>
 
 <section>
-  <div class="mb-3 flex items-center justify-between"><h2 class="text-lg font-semibold">Device Status</h2><span class="text-xs text-slate-500">{{ devices|length }} perangkat</span></div>
-  <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-    <table class="w-full text-left text-sm">
-      <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="p-3">Device</th><th class="p-3">Tipe</th><th class="p-3">Status</th><th class="p-3">Last Seen</th></tr></thead>
-      <tbody>
-      {% for device in devices %}
-        <tr class="border-t border-slate-100"><td class="p-3 font-medium">{{ device.name }}</td><td class="p-3">{{ device.type }}</td><td class="p-3">{% if device.status != "ACTIVE" %}Revoked{% elif device.ws_connected %}Online{% else %}Offline{% endif %}</td><td class="p-3 text-slate-500">{{ device.last_seen_at or "—" }}</td></tr>
-      {% else %}
-        <tr><td colspan="4" class="p-5 text-center text-slate-500">Belum ada perangkat terdaftar</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
+  <div class="mb-3 flex items-center justify-between"><h2 class="text-lg font-semibold">Device Status</h2><span class="text-xs text-slate-500">Diperbarui setiap 10 detik</span></div>
+  <div id="dash-devices" hx-get="/admin/dashboard/devices" hx-trigger="every 10s" hx-swap="innerHTML">
+    {% include "admin/dashboard/_devices.html" %}
   </div>
 </section>
+
+<script src="/static/vendor/htmx.min.js"></script>
+<script src="/static/vendor/chart.umd.js"></script>
+<script>
+(function () {
+  "use strict";
+  var emptyNote = document.getElementById("chart-empty");
+  var charts = {};
+  var palette = { line: "#0f172a", bar: "#38bdf8", top: "#34d399", device: "#6366f1" };
+
+  function build(id, config) {
+    var el = document.getElementById(id);
+    if (!el || !window.Chart) return null;
+    return new Chart(el, config);
+  }
+
+  function ensureCharts(d) {
+    if (charts.count) return;
+    charts.count = build("chart-count", { type: "line", data: { labels: [], datasets: [{ label: "Transaksi", data: [], borderColor: palette.line, backgroundColor: palette.line, tension: 0.25 }] }, options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } } });
+    charts.value = build("chart-value", { type: "bar", data: { labels: [], datasets: [{ label: "Nilai (Rp)", data: [], backgroundColor: palette.bar }] }, options: { responsive: true, scales: { y: { beginAtZero: true } } } });
+    charts.topup = build("chart-topup", { type: "bar", data: { labels: [], datasets: [{ label: "Top-up (Rp)", data: [], backgroundColor: palette.top }] }, options: { responsive: true, scales: { y: { beginAtZero: true } } } });
+    charts.devices = build("chart-devices", { type: "bar", data: { labels: [], datasets: [{ label: "Transaksi", data: [], backgroundColor: palette.device }] }, options: { indexAxis: "y", responsive: true, scales: { x: { beginAtZero: true, ticks: { precision: 0 } } } } });
+  }
+
+  function setData(chart, labels, values) {
+    if (!chart) return;
+    chart.data.labels = labels;
+    chart.data.datasets[0].data = values;
+    chart.update();
+  }
+
+  function render(d) {
+    ensureCharts(d);
+    var shortLabels = d.labels.map(function (s) { return s.slice(5); });
+    emptyNote.hidden = !d.empty;
+    setData(charts.count, shortLabels, d.transactions);
+    setData(charts.value, shortLabels, d.transaction_value);
+    setData(charts.topup, shortLabels, d.topup_value);
+    setData(charts.devices, d.devices.map(function (x) { return x.name; }), d.devices.map(function (x) { return x.count; }));
+  }
+
+  function load(days) {
+    fetch("/admin/dashboard/charts?days=" + encodeURIComponent(days), { credentials: "same-origin", cache: "no-store" })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (d) { if (d) render(d); })
+      .catch(function () { emptyNote.textContent = "Grafik gagal dimuat"; emptyNote.hidden = false; });
+  }
+
+  document.querySelectorAll("[data-range]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      document.querySelectorAll("[data-range]").forEach(function (other) {
+        var active = other === btn;
+        other.setAttribute("aria-pressed", active ? "true" : "false");
+        other.classList.toggle("bg-slate-900", active);
+        other.classList.toggle("text-white", active);
+        other.classList.toggle("border-slate-900", active);
+        other.classList.toggle("bg-white", !active);
+        other.classList.toggle("text-slate-700", !active);
+        other.classList.toggle("border-slate-200", !active);
+      });
+      load(Number(btn.getAttribute("data-range")));
+    });
+  });
+
+  load({{ days }});
+})();
+</script>
 {% endblock %}

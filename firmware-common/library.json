@@ -1,0 +1,6 @@
+{
+  "name": "mgroup-firmware-common",
+  "version": "0.1.0",
+  "description": "Offline engine shared by M-Group Cashier and Vending firmware (spec 10).",
+  "build": { "srcFilter": ["+<*>"], "includeDir": "include" }
+}

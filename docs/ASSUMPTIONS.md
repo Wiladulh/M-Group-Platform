@@ -354,3 +354,8 @@
 ## MAC di WebSocket hello (P16-d)
 - Heartbeat dan hello memakai aturan ikatan yang sama. Firmware yang mengirim MAC di kedua jalur tidak akan saling bertentangan.
 - Penolakan karena MAC tidak mengubah status perangkat. Perangkat tetap ACTIVE, dan admin harus memeriksa penyebabnya.
+
+## firmware-common (P17-a)
+- Pemisah baris antrean memakai `|`. Field yang mengandung `|` atau newline ditolak saat enqueue, supaya format log tidak rusak.
+- Pesan layar mengikuti spec 6.6 dan 10.2. Pesan untuk aturan yang tidak disebut spec (misalnya "Kartu tidak ada di cache offline") ditulis sendiri dan perlu ditinjau.
+- `pinOk` diberikan pemanggil. Verifikasi PBKDF2 dibiarkan untuk port ESP32 agar modul ini tetap bisa diuji di host.

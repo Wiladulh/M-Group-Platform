@@ -330,3 +330,8 @@
 - Aktivitas operator dihitung dari top-up yang berstatus COMPLETED dan diproses operator di perangkat tersebut. Top-up yang sudah dibatalkan tidak dihitung. Operator yang terikat tetapi belum pernah top-up tidak tampil.
 - Riwayat top-up Cashier hanya memuat top-up dari perangkat itu (`topup_requests.device_id`). Penarikan atau koreksi saldo tidak termasuk.
 - Paginasi riwayat member dihitung dari seluruh transaksi member. Halaman default tetap 1 dan route lain yang memanggil `_detail_context` tidak berubah.
+
+## Simulator offline (P15-j)
+- Kartu masuk member cache sebuah perangkat hanya setelah ada pembayaran COMPLETED di perangkat itu. Skenario `offline` karena itu gagal dengan "tidak ada di member cache" bila kartu belum pernah membayar di perangkat tersebut. Jalankan `pay` dulu.
+- Cache dikirim dengan `since`. Perubahan saldo lewat top-up dan adjustment menaikkan versi cache. Fixture tes yang langsung memanggil `LedgerService.credit` harus menaikkan versi sendiri, seperti jalur top-up.
+- Saldo "sebelum" di skenario diambil dari `balance_snapshot` member cache. Bila snapshot tertinggal dari saldo server, item pertama akan FAIL. Itu sengaja, agar ketidaksesuaian terlihat.

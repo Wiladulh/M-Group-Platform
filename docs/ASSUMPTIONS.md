@@ -359,3 +359,8 @@
 - Pemisah baris antrean memakai `|`. Field yang mengandung `|` atau newline ditolak saat enqueue, supaya format log tidak rusak.
 - Pesan layar mengikuti spec 6.6 dan 10.2. Pesan untuk aturan yang tidak disebut spec (misalnya "Kartu tidak ada di cache offline") ditulis sendiri dan perlu ditinjau.
 - `pinOk` diberikan pemanggil. Verifikasi PBKDF2 dibiarkan untuk port ESP32 agar modul ini tetap bisa diuji di host.
+
+## Alur bayar Cashier (P17-b)
+- Respons `NOT_FOUND` dari `GET /transactions/{txn_uuid}` dianggap bukti bahwa server belum memproses transaksi. Karena itu alur offline boleh dicoba. Kalau syarat offline tidak terpenuhi, layar menampilkan "Tidak diproses", bukan "STATUS TIDAK PASTI".
+- Kegagalan PIN offline dihitung di entry cache. Pada percobaan PIN yang benar, hitungan direset. Kunci dicek sebelum PIN dibaca, sehingga kartu terkunci tidak memberi sinyal apa pun tentang PIN.
+- Pengiriman ulang tidak memakai jeda antar percobaan. Ini sengaja, supaya batas 15 detik ditentukan oleh waktu balasan HTTP. Jeda bisa ditambahkan di adaptor bila perlu.

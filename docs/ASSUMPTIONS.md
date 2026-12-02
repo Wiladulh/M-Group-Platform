@@ -345,3 +345,8 @@
 - Dihitung dari transaksi `PAYMENT` berstatus `COMPLETED` pada perangkat bertipe `vending`. Transaksi yang di-reverse atau ditolak tidak dihitung.
 - Jendela waktu memakai UTC naive, sama dengan kartu dashboard yang sudah ada.
 - Lokasi kosong ditampilkan sebagai "—".
+
+## Dashboard (P16-c)
+- Bucket harian memakai WIB. Pengelompokan dilakukan di Python dari baris transaksi dalam rentang, sudah cukup untuk skala sekarang.
+- Online: `ws_connected` dan `last_seen_at` dalam 30 detik terakhir. Ini berbeda dari `ws_connected` saja yang dipakai sebelumnya.
+- Recent Activity memakai semua action audit log. Action tanpa label tampil dengan nama aslinya.

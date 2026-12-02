@@ -1,0 +1,18 @@
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="w-full text-left text-sm">
+    <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="p-3">Device</th><th class="p-3">Device ID</th><th class="p-3">Tipe</th><th class="p-3">Status</th><th class="p-3">Komunikasi terakhir</th></tr></thead>
+    <tbody>
+    {% for device in devices %}
+      <tr class="border-t border-slate-100{% if device.offline_long %} bg-red-50{% endif %}">
+        <td class="p-3 font-medium">{{ device.name }}</td>
+        <td class="p-3 font-mono text-xs">{{ device.device_id }}</td>
+        <td class="p-3">{{ device.type }}</td>
+        <td class="p-3">{% if device.revoked %}Revoked{% elif device.online %}Online{% else %}Offline{% endif %}</td>
+        <td class="p-3 text-slate-500">{{ device.last_seen.strftime('%Y-%m-%d %H:%M:%S') if device.last_seen else "—" }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="p-5 text-center text-slate-500">Belum ada perangkat terdaftar</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>

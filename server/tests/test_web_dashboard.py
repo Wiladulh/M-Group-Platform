@@ -130,7 +130,8 @@ def test_dashboard_cards_show_database_values(dashboard_client, dashboard_admin)
     assert "Rp 12,345" in response.text
     assert 'data-card="total-cashier">1<' in response.text
     assert 'data-card="total-vending">1<' in response.text
-    assert 'data-card="transaksi-hari-ini">1<' in response.text
+    # Spec §14.6: Transactions Today counts PAYMENT COMPLETED only; this seed is a TOPUP.
+    assert 'data-card="transaksi-hari-ini">0<' in response.text
     assert "Rp 5,000" in response.text
 
 

@@ -1,0 +1,16 @@
+<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+  {% for label, value, note in [
+    ("Total Members", summary.total_members, summary.members_active ~ " aktif"),
+    ("Total Balance", "Rp " ~ "{:,.0f}".format(summary.total_balance), "Saldo seluruh member"),
+    ("Total Cashier", summary.total_cashier, summary.cashier_online ~ " online"),
+    ("Total Vending", summary.total_vending, summary.vending_online ~ " online"),
+    ("Transaksi Hari Ini", summary.tx_today_count, "Rp " ~ "{:,.0f}".format(summary.tx_today_amount) ~ " total nominal"),
+    ("Topup Hari Ini", "Rp " ~ "{:,.0f}".format(summary.topup_today_amount), summary.topup_today_count ~ " top-up selesai")
+  ] %}
+  <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <p class="text-sm font-medium text-slate-500">{{ label }}</p>
+    <p class="mt-2 text-2xl font-semibold tabular-nums" data-card="{{ label|lower|replace(' ', '-') }}">{{ value }}</p>
+    <p class="mt-1 text-xs text-slate-400">{{ note }}</p>
+  </article>
+  {% endfor %}
+</div>

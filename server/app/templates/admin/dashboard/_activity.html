@@ -1,0 +1,19 @@
+<div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+  <table class="w-full text-left text-sm">
+    <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="p-3">Waktu</th><th class="p-3">Aktivitas</th><th class="p-3">Member</th><th class="p-3">Device</th><th class="p-3 text-right">Nominal</th><th class="p-3">Status</th></tr></thead>
+    <tbody>
+    {% for item in activity %}
+      <tr class="border-t border-slate-100">
+        <td class="whitespace-nowrap p-3 text-slate-500">{{ item.at.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td class="p-3"><a href="{{ item.href }}" class="font-medium underline">{{ item.type }}</a></td>
+        <td class="p-3">{{ item.member }}</td>
+        <td class="p-3">{{ item.device }}</td>
+        <td class="p-3 text-right tabular-nums">{% if item.amount is not none %}Rp {{ "{:,.0f}".format(item.amount) }}{% else %}—{% endif %}</td>
+        <td class="p-3">{{ item.status }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="p-5 text-center text-slate-500">Belum ada aktivitas</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>

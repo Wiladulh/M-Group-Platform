@@ -1,21 +1,20 @@
 """Administrator browser routes."""
 
 import base64
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 from fastapi import APIRouter, Depends, Form, Query, Request
-from fastapi.responses import RedirectResponse
-from sqlalchemy import func, select
+from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.templating import Jinja2Templates
 
 from app.config import get_settings
 from app.db import get_session
 from app.dependencies.admin import require_admin
-from app.models import AuditLog, Device, Member, Transaction
 from app.models.admin import AdminSession, AdminUser
 from app.security.csrf import generate_csrf_token, verify_csrf_token
 from app.services.admin_auth import (
@@ -25,7 +24,15 @@ from app.services.admin_auth import (
     revoke_other_sessions,
 )
 from app.services.audit import log_admin_action
-from app.services.dashboard_stats import most_used_vending, normalize_days
+from app.services.dashboard_stats import (
+    alerts,
+    card_summary,
+    chart_data,
+    device_status,
+    most_used_vending,
+    normalize_days,
+    recent_activity,
+)
 from app.services.rate_limit import check_login_rate_limit, record_login_attempt
 
 router = APIRouter(tags=["admin-web"])
@@ -150,6 +157,22 @@ def logout(
     return response
 
 
+def _dashboard_context(request: Request, user: AdminUser, db: Session, days: int) -> dict:
+    now = datetime.now(UTC).replace(tzinfo=None)
+    window_days = normalize_days(days)
+    return {
+        "user": user,
+        "active": "dashboard",
+        "csrf_token": _token("admin-csrf:"),
+        "days": window_days,
+        "summary": card_summary(db, now),
+        "most_used": most_used_vending(db, now, window_days),
+        "activity": recent_activity(db),
+        "devices": device_status(db, now),
+        "alerts": alerts(db, now),
+    }
+
+
 @router.get("/admin")
 def admin_home(
     request: Request,
@@ -157,57 +180,60 @@ def admin_home(
     db: Session = Depends(get_session),  # noqa: B008
     days: int = Query(7),  # noqa: B008
 ):
-    now = datetime.now(UTC).replace(tzinfo=None)
-    window_days = normalize_days(days)
-    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    tomorrow_start = today_start + timedelta(days=1)
-    total_members = db.scalar(select(func.count(Member.id))) or 0
-    total_balance = db.scalar(select(func.coalesce(func.sum(Member.balance), 0))) or 0
-    total_cashier = db.scalar(select(func.count(Device.id)).where(Device.type == "cashier")) or 0
-    total_vending = db.scalar(select(func.count(Device.id)).where(Device.type == "vending")) or 0
-    transactions_today = (
-        db.scalar(
-            select(func.count(Transaction.id)).where(
-                Transaction.occurred_at >= today_start,
-                Transaction.occurred_at < tomorrow_start,
-            )
-        )
-        or 0
-    )
-    topups_today = (
-        db.scalar(
-            select(func.coalesce(func.sum(Transaction.amount), 0)).where(
-                Transaction.type == "TOPUP",
-                Transaction.status == "COMPLETED",
-                Transaction.occurred_at >= today_start,
-                Transaction.occurred_at < tomorrow_start,
-            )
-        )
-        or 0
-    )
-    activity = db.scalars(
-        select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(15)
-    ).all()
-    devices = db.scalars(select(Device).order_by(Device.type, Device.name)).all()
     return templates.TemplateResponse(
-        request,
-        "admin/dashboard.html",
-        {
-            "user": user,
-            "active": "dashboard",
-            "csrf_token": _token("admin-csrf:"),
-            "total_members": total_members,
-            "total_balance": total_balance,
-            "total_cashier": total_cashier,
-            "total_vending": total_vending,
-            "transactions_today": transactions_today,
-            "topups_today": topups_today,
-            "activity": activity,
-            "devices": devices,
-            "days": window_days,
-            "most_used": most_used_vending(db, now, window_days),
-        },
+        request, "admin/dashboard.html", _dashboard_context(request, user, db, days)
     )
+
+
+@router.get("/admin/dashboard/cards")
+def dashboard_cards(
+    request: Request,
+    user: AdminUser = Depends(require_admin),  # noqa: B008
+    db: Session = Depends(get_session),  # noqa: B008
+):
+    ctx = _dashboard_context(request, user, db, 7)
+    return templates.TemplateResponse(request, "admin/dashboard/_cards.html", ctx)
+
+
+@router.get("/admin/dashboard/devices")
+def dashboard_devices(
+    request: Request,
+    user: AdminUser = Depends(require_admin),  # noqa: B008
+    db: Session = Depends(get_session),  # noqa: B008
+):
+    ctx = _dashboard_context(request, user, db, 7)
+    return templates.TemplateResponse(request, "admin/dashboard/_devices.html", ctx)
+
+
+@router.get("/admin/dashboard/alerts")
+def dashboard_alerts(
+    request: Request,
+    user: AdminUser = Depends(require_admin),  # noqa: B008
+    db: Session = Depends(get_session),  # noqa: B008
+):
+    ctx = _dashboard_context(request, user, db, 7)
+    return templates.TemplateResponse(request, "admin/dashboard/_alerts.html", ctx)
+
+
+@router.get("/admin/dashboard/activity")
+def dashboard_activity(
+    request: Request,
+    user: AdminUser = Depends(require_admin),  # noqa: B008
+    db: Session = Depends(get_session),  # noqa: B008
+):
+    ctx = _dashboard_context(request, user, db, 7)
+    return templates.TemplateResponse(request, "admin/dashboard/_activity.html", ctx)
+
+
+@router.get("/admin/dashboard/charts")
+def dashboard_charts(
+    user: AdminUser = Depends(require_admin),  # noqa: B008
+    db: Session = Depends(get_session),  # noqa: B008
+    days: int = Query(7),  # noqa: B008
+):
+    del user
+    now = datetime.now(UTC).replace(tzinfo=None)
+    return JSONResponse(chart_data(db, now, days))
 
 
 @router.get("/admin/settings/password")

@@ -335,3 +335,8 @@
 - Kartu masuk member cache sebuah perangkat hanya setelah ada pembayaran COMPLETED di perangkat itu. Skenario `offline` karena itu gagal dengan "tidak ada di member cache" bila kartu belum pernah membayar di perangkat tersebut. Jalankan `pay` dulu.
 - Cache dikirim dengan `since`. Perubahan saldo lewat top-up dan adjustment menaikkan versi cache. Fixture tes yang langsung memanggil `LedgerService.credit` harus menaikkan versi sendiri, seperti jalur top-up.
 - Saldo "sebelum" di skenario diambil dari `balance_snapshot` member cache. Bila snapshot tertinggal dari saldo server, item pertama akan FAIL. Itu sengaja, agar ketidaksesuaian terlihat.
+
+## Identitas perangkat (P16-a)
+- Rebuild-v2 melarang `device_id`, tetapi spec v1.3 dan server kita memakainya di banyak tempat. Diputuskan mempertahankan `device_id` dan menambahkan `hw_mac` sebagai identitas fisik, supaya perubahan ke server dan simulator minimal. Ini menyimpang dari aturan rebuild-v2 dan harus disetujui pemilik.
+- MAC hanya dipercaya sebagai pernyataan identitas. Autentikasi tetap lewat device key. Pembayaran tidak memakai MAC dari body request.
+- Heartbeat adalah satu-satunya jalur yang mengikat MAC. WebSocket hello belum membawa MAC.

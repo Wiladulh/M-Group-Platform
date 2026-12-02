@@ -233,3 +233,10 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - MAC berbeda ditolak dengan close code 4003 dan alasan `HARDWARE_MISMATCH`. MAC milik perangkat lain ditolak dengan `HARDWARE_ALREADY_BOUND`. Dalam kedua kasus, `last_seen_at` tidak diperbarui dan koneksi tidak didaftarkan.
 - Hello tanpa MAC tetap diterima dan tidak mengubah ikatan yang ada.
 - Diuji: 4 tes baru (`tests/test_ws_hello_hardware.py`). Ini tes handshake WebSocket otomatis pertama. Suite penuh lulus.
+
+## P16-e — Dokumentasi dan deployment (sesuai spec §15)
+
+- Ditambahkan: `README.md` (root), `docs/DEPLOY.md`, `docs/HARDWARE.md` (pin dari spec §6 dan §9, wiring, catu daya servo, BOM), `docs/WEBUI.md` (peta menu dan hak akses), dan diagram Mermaid Pay, Offline sync, dan member cache di `docs/ARCHITECTURE.md`.
+- Ditambahkan: `server/Dockerfile`, `server/docker-compose.yml`, `server/.dockerignore`. Image dijalankan sebagai user non-root, dan migrasi berjalan saat start.
+- Belum dikerjakan: screenshot WebUI per menu pada 1280 dan 390 px (Playwright), state machine transaksi dan binding sebagai Mermaid, dan `BOM` dengan jumlah dan harga.
+- Belum diverifikasi: build image dan `docker compose up`. Daemon Docker tidak tersedia di lingkungan ini.

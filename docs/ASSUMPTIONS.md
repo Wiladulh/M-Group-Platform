@@ -340,3 +340,8 @@
 - Rebuild-v2 melarang `device_id`, tetapi spec v1.3 dan server kita memakainya di banyak tempat. Diputuskan mempertahankan `device_id` dan menambahkan `hw_mac` sebagai identitas fisik, supaya perubahan ke server dan simulator minimal. Ini menyimpang dari aturan rebuild-v2 dan harus disetujui pemilik.
 - MAC hanya dipercaya sebagai pernyataan identitas. Autentikasi tetap lewat device key. Pembayaran tidak memakai MAC dari body request.
 - Heartbeat adalah satu-satunya jalur yang mengikat MAC. WebSocket hello belum membawa MAC.
+
+## Dashboard Most Used Vending (P16-b)
+- Dihitung dari transaksi `PAYMENT` berstatus `COMPLETED` pada perangkat bertipe `vending`. Transaksi yang di-reverse atau ditolak tidak dihitung.
+- Jendela waktu memakai UTC naive, sama dengan kartu dashboard yang sudah ada.
+- Lokasi kosong ditampilkan sebagai "—".

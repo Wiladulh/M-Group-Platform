@@ -6,7 +6,7 @@ from pathlib import Path
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -25,6 +25,7 @@ from app.services.admin_auth import (
     revoke_other_sessions,
 )
 from app.services.audit import log_admin_action
+from app.services.dashboard_stats import most_used_vending, normalize_days
 from app.services.rate_limit import check_login_rate_limit, record_login_attempt
 
 router = APIRouter(tags=["admin-web"])
@@ -154,8 +155,10 @@ def admin_home(
     request: Request,
     user: AdminUser = Depends(require_admin),  # noqa: B008
     db: Session = Depends(get_session),  # noqa: B008
+    days: int = Query(7),  # noqa: B008
 ):
     now = datetime.now(UTC).replace(tzinfo=None)
+    window_days = normalize_days(days)
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     tomorrow_start = today_start + timedelta(days=1)
     total_members = db.scalar(select(func.count(Member.id))) or 0
@@ -201,6 +204,8 @@ def admin_home(
             "topups_today": topups_today,
             "activity": activity,
             "devices": devices,
+            "days": window_days,
+            "most_used": most_used_vending(db, now, window_days),
         },
     )
 

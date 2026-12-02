@@ -22,6 +22,32 @@
   {% endfor %}
 </section>
 
+<section class="mb-8" aria-labelledby="most-used-title">
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 id="most-used-title" class="text-lg font-semibold">Most Used Vending</h2>
+      <p class="text-xs text-slate-500">Mesin dengan pembelian berhasil terbanyak, {{ days }} hari terakhir.</p>
+    </div>
+    <nav class="flex gap-2" aria-label="Periode">
+      {% for option in (7, 30) %}
+      <a href="/admin?days={{ option }}" class="rounded-md border px-3 py-1 text-sm {% if option == days %}border-slate-900 bg-slate-900 text-white{% else %}border-slate-200 bg-white text-slate-700 hover:bg-slate-50{% endif %}"{% if option == days %} aria-current="page"{% endif %}>{{ option }} hari</a>
+      {% endfor %}
+    </nav>
+  </div>
+  <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <table class="w-full text-left text-sm">
+      <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="p-3">#</th><th class="p-3">Vending</th><th class="p-3">Device ID</th><th class="p-3">Lokasi</th><th class="p-3 text-right">Transaksi</th><th class="p-3 text-right">Nominal</th></tr></thead>
+      <tbody>
+      {% for row in most_used %}
+        <tr class="border-t border-slate-100"><td class="p-3 text-slate-500">{{ row.rank }}</td><td class="p-3 font-medium">{{ row.name }}</td><td class="p-3 font-mono text-xs">{{ row.device_id }}</td><td class="p-3">{{ row.location }}</td><td class="p-3 text-right tabular-nums">{{ row.transactions }}</td><td class="p-3 text-right tabular-nums">Rp {{ "{:,.0f}".format(row.amount) }}</td></tr>
+      {% else %}
+        <tr><td colspan="6" class="p-5 text-center text-slate-500">Belum ada pembelian vending berhasil pada periode ini</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
 <section class="mb-8">
   <div class="mb-3 flex items-center justify-between"><h2 class="text-lg font-semibold">Recent Activity</h2><span class="text-xs text-slate-500">15 aktivitas terbaru</span></div>
   <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white">

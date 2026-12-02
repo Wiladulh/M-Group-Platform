@@ -2,7 +2,17 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin
@@ -18,6 +28,12 @@ class Device(TimestampMixin, Base):
         ),
         CheckConstraint("status IN ('ACTIVE', 'REVOKED')", name="ck_devices_status"),
         CheckConstraint("slot_count BETWEEN 0 AND 16", name="ck_devices_slot_count"),
+        Index(
+            "uq_devices_hw_mac",
+            "hw_mac",
+            unique=True,
+            sqlite_where=text("hw_mac IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

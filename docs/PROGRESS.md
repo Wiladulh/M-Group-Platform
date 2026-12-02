@@ -199,3 +199,10 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Diuji in-process lewat `TestClient` (`tests/test_device_simulator.py`, 6 tes): urutan waktu diterapkan walaupun batch dikirim terbalik, shortfall menjadi `REJECTED` dengan `INSUFFICIENT_AT_SYNC`, kirim ulang tidak mendebit dua kali, retry pembayaran online dengan `txn_uuid` sama hanya sekali debit, dan PIN salah tidak mendebit.
 - Suite penuh 422 lulus, coverage 90,22%.
 - Belum otomatis: binding via WS dan reconnect WS (`ws` dan `reconnect`) sudah diuji manual terhadap uvicorn, belum masuk tes otomatis.
+
+## P16-a — Identitas fisik perangkat dari M-Group (adopsi rebuild-v2)
+
+- Keputusan: identitas fisik = MAC chip (`hw_mac`, sama dengan `ESP.getEfuseMac()` di firmware rebuild-v2). `device_id` tetap sebagai ID operasional, dan device key tetap satu-satunya kredensial autentikasi. Admin tetap sesi cookie + CSRF (spec §17).
+- Heartbeat mengikat `hw_mac` pada pengiriman pertama, dengan nilai huruf besar. MAC yang berbeda ditolak `HARDWARE_MISMATCH` (409). MAC yang sudah dipakai perangkat lain ditolak `HARDWARE_ALREADY_BOUND` (409). Heartbeat tanpa MAC tidak mengubah ikatan.
+- Migrasi `0009`: unique index parsial pada `devices.hw_mac`. Diuji upgrade, downgrade, dan upgrade ulang dari database kosong.
+- Diuji: 6 tes baru (`tests/test_hardware_identity.py`). Suite penuh 428 lulus, coverage 90,19%.

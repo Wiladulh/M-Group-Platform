@@ -20,7 +20,7 @@ bool hasForbidden(const PendingTxn& txn) {
 bool validPendingTxn(const PendingTxn& txn) {
   if (txn.txnUuid.empty() || txn.txnUuid.size() > 36 || txn.uid.empty() ||
       txn.uid.size() > 32 || txn.price <= 0 || txn.offlineTs < 0 ||
-      txn.slotNo < 0 || txn.slotNo > 16 || txn.pinFailEvents > 3 || hasForbidden(txn)) return false;
+      txn.slotNo < 0 || txn.slotNo > 16 || hasForbidden(txn)) return false;
   if (!txn.dispenseResult.empty() && txn.dispenseResult != "ok" &&
       txn.dispenseResult != "failed" && txn.dispenseResult != "unknown") return false;
   if (txn.slotNo == 0 && !txn.productId.empty()) return false;
@@ -72,8 +72,7 @@ bool parseInt(const std::string& s, int64_t& out) {
 std::string encodePendingLine(const PendingTxn& txn) {
   std::string payload = txn.txnUuid + "|" + txn.uid + "|" + std::to_string(txn.price) + "|" +
                         std::to_string(txn.offlineTs) + "|" + std::to_string(txn.slotNo) + "|" +
-                        txn.productId + "|" + txn.dispenseResult + "|" +
-                        std::to_string(txn.pinFailEvents);
+                        txn.productId + "|" + txn.dispenseResult;
   return payload + "|" + toHex8(crc32(payload));
 }
 
@@ -85,7 +84,7 @@ bool decodePendingLine(const std::string& line, PendingTxn& out) {
   if (crcText != toHex8(crc32(payload))) return false;
 
   std::vector<std::string> f = split(payload, '|');
-  if (f.size() != 7 && f.size() != 8) return false;
+  if (f.size() != 7) return false;
   int64_t price = 0;
   int64_t offlineTs = 0;
   int64_t slot = 0;
@@ -100,12 +99,6 @@ bool decodePendingLine(const std::string& line, PendingTxn& out) {
   decoded.slotNo = static_cast<int32_t>(slot);
   decoded.productId = f[5];
   decoded.dispenseResult = f[6];
-  if (f.size() == 8) {
-    int64_t pinFailEvents = 0;
-    if (!parseInt(f[7], pinFailEvents) || pinFailEvents < 0 ||
-        pinFailEvents > 3) return false;
-    decoded.pinFailEvents = static_cast<uint32_t>(pinFailEvents);
-  }
   if (!validPendingTxn(decoded)) return false;
   out = decoded;
   return true;
@@ -118,12 +111,6 @@ bool PendingQueue::enqueue(const PendingTxn& txn) {
   }
   items_.push_back(txn);
   return true;
-}
-
-bool PendingQueue::hasPinFailureEvents(const std::string& uid) const {
-  return std::any_of(items_.begin(), items_.end(), [&](const PendingTxn& item) {
-    return item.uid == uid && item.pinFailEvents > 0;
-  });
 }
 
 bool PendingQueue::ack(const std::string& txnUuid) {

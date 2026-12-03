@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 void CashierApi::begin(const String& baseUrl, const String& deviceId,
                        const String& deviceToken, const String& caCertificate) {

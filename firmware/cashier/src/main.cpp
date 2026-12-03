@@ -1,0 +1,368 @@
+#include <Arduino.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <Keypad.h>
+#include <MFRC522.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include <time.h>
+#include <esp_system.h>
+
+#include "pins_cashier.h"
+#include "cashier_api.h"
+#include "cashier_pay.h"
+#include "mgroup_member_cache.h"
+#include "mgroup_pending_queue.h"
+#include "mgroup_util.h"
+
+namespace {
+constexpr uint32_t kFirmwareVersion = 1;
+constexpr uint32_t kQueueCapacity = 500;
+
+Adafruit_SSD1306 display(128, 64, &Wire, -1);
+MFRC522 rfid(PIN_RC522_SS, PIN_RC522_RST);
+Preferences preferences;
+CashierApi api;
+mgroup::MemberCache memberCache;
+mgroup::PendingQueue pendingQueue(kQueueCapacity);
+mgroup::OfflineSettings offlineSettings;
+uint32_t bootCounter = 0;
+uint32_t transactionSequence = 0;
+
+const byte kRows = 4;
+const byte kCols = 4;
+char keyMap[kRows][kCols] = {
+  {'1', '2', '3', 'A'},
+  {'4', '5', '6', 'B'},
+  {'7', '8', '9', 'C'},
+  {'*', '0', '#', 'D'}
+};
+byte rowPins[kRows] = {PIN_KEYPAD_ROW1, PIN_KEYPAD_ROW2, PIN_KEYPAD_ROW3, PIN_KEYPAD_ROW4};
+byte colPins[kCols] = {PIN_KEYPAD_COL1, PIN_KEYPAD_COL2, PIN_KEYPAD_COL3, PIN_KEYPAD_COL4};
+Keypad keypad = Keypad(makeKeymap(keyMap), rowPins, colPins, kRows, kCols);
+
+class DeviceClock final : public mgroup::Clock {
+ public:
+  uint64_t nowMs() override { return millis(); }
+  int64_t epochSeconds() override {
+    const time_t now = time(nullptr);
+    return now >= 1700000000 ? static_cast<int64_t>(now) : 0;
+  }
+} deviceClock;
+
+String baseUrl;
+String deviceId;
+String deviceToken;
+String caCertificate;
+String amountBuffer;
+String pinBuffer;
+String currentUid;
+String statusLine;
+enum class Screen : uint8_t { Home, Amount, WaitingCard, Pin, Result, BalanceCard, BalancePin };
+Screen screen = Screen::Home;
+uint32_t screenStarted = 0;
+
+void show(const String& first, const String& second = "") {
+  display.clearDisplay();
+  display.setTextColor(SSD1306_WHITE);
+  display.setTextSize(1);
+  display.setCursor(0, 8);
+  display.println(first);
+  display.setCursor(0, 30);
+  display.println(second);
+  display.display();
+}
+
+void showHome() {
+  screen = Screen::Home;
+  amountBuffer = "";
+  pinBuffer = "";
+  currentUid = "";
+  show("M-GROUP CASHIER", "A:Bayar  B:Saldo");
+}
+
+String uidHex(const MFRC522::Uid& uid) {
+  String value;
+  for (byte i = 0; i < uid.size; ++i) {
+    if (uid.uidByte[i] < 0x10) value += '0';
+    value += String(uid.uidByte[i], HEX);
+  }
+  value.toUpperCase();
+  return value;
+}
+
+bool readCard(String& uid) {
+  if (!rfid.PICC_IsNewCardPresent() || !rfid.PICC_ReadCardSerial()) return false;
+  uid = uidHex(rfid.uid);
+  rfid.PICC_HaltA();
+  rfid.PCD_StopCrypto1();
+  return true;
+}
+
+String newTransactionUuid() {
+  ++transactionSequence;
+  char randomPart[9];
+  snprintf(randomPart, sizeof(randomPart), "%08lx", static_cast<unsigned long>(esp_random()));
+  return String(mgroup::makeTxnUuid(deviceId.c_str(), bootCounter, transactionSequence, randomPart).c_str());
+}
+
+bool validAmount(const String& amount) {
+  if (amount.isEmpty() || amount.length() > 8) return false;
+  for (size_t i = 0; i < amount.length(); ++i) {
+    if (amount[i] < '0' || amount[i] > '9') return false;
+  }
+  const int64_t value = amount.toInt();
+  return value > 0 && value <= 99999999;
+}
+
+bool validPin(const String& pin) {
+  if (pin.length() != 4) return false;
+  for (size_t i = 0; i < pin.length(); ++i) {
+    if (pin[i] < '0' || pin[i] > '9') return false;
+  }
+  return true;
+}
+
+void startPayment() {
+  if (!validAmount(amountBuffer)) {
+    show("Nominal tidak valid", "Masukkan angka > 0");
+    delay(1200);
+    showHome();
+    return;
+  }
+  screen = Screen::WaitingCard;
+  screenStarted = millis();
+  show("Total Rp " + amountBuffer, "Tempelkan kartu");
+}
+
+void submitPayment() {
+  if (!validPin(pinBuffer)) {
+    show("PIN harus 4 digit", "Coba lagi");
+    delay(900);
+    pinBuffer = "";
+    show("Masukkan PIN", "----");
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    show("SERVER OFFLINE", "Pembayaran ditahan");
+    delay(1600);
+    showHome();
+    return;
+  }
+
+  const int64_t timestamp = deviceClock.epochSeconds();
+  if (timestamp == 0) {
+    show("Jam belum sinkron", "Coba lagi");
+    delay(1400);
+    showHome();
+    return;
+  }
+
+  mgroup::PayInput input;
+  input.txnUuid = newTransactionUuid().c_str();
+  input.uid = currentUid.c_str();
+  input.pin = pinBuffer.c_str();
+  input.amount = amountBuffer.toInt();
+  input.ts = timestamp;
+
+  offlineSettings.enabled = false;
+  mgroup::CashierPay payment(api, deviceClock, memberCache, pendingQueue,
+                             offlineSettings,
+                             [](const std::string&, const std::string&) { return false; },
+                             deviceId.c_str(), bootCounter);
+  show("Memproses bayar", "Mohon tunggu");
+  const mgroup::PayResult result = payment.pay(input);
+  pinBuffer = "";
+
+  if (result.outcome == mgroup::PayResult::Outcome::Completed) {
+    show("PEMBAYARAN BERHASIL", "Sisa Rp " + String(result.balanceAfter));
+  } else if (result.outcome == mgroup::PayResult::Outcome::Declined) {
+    show("DITOLAK: " + String(result.code.c_str()), "Periksa kartu/PIN");
+  } else {
+    show("STATUS TIDAK PASTI", String(result.txnUuid.c_str()));
+  }
+  screen = Screen::Result;
+  screenStarted = millis();
+}
+
+void beginBalanceCheck() {
+  screen = Screen::BalanceCard;
+  screenStarted = millis();
+  show("CEK SALDO", "Tempelkan kartu");
+}
+
+void submitBalancePin() {
+  if (!validPin(pinBuffer)) {
+    show("PIN harus 4 digit", "Coba lagi");
+    delay(900);
+    pinBuffer = "";
+    show("Masukkan PIN", "----");
+    return;
+  }
+  const int64_t timestamp = deviceClock.epochSeconds();
+  if (timestamp == 0) {
+    show("Jam belum sinkron", "Coba lagi");
+    delay(1200);
+    showHome();
+    return;
+  }
+  String memberName;
+  String errorCode;
+  int64_t balance = 0;
+  show("Memeriksa saldo", "Mohon tunggu");
+  const bool ok = api.balanceCheck(currentUid, pinBuffer, timestamp, memberName, balance, errorCode);
+  pinBuffer = "";
+  if (ok) {
+    show(memberName, "Saldo Rp " + String(balance));
+  } else {
+    show("CEK SALDO GAGAL", errorCode);
+  }
+  screen = Screen::Result;
+  screenStarted = millis();
+}
+
+void handleKey(char key) {
+  if (key == NO_KEY) return;
+  if (key == 'D') {
+    showHome();
+    return;
+  }
+
+  switch (screen) {
+    case Screen::Home:
+      if (key == 'A') {
+        amountBuffer = "";
+        screen = Screen::Amount;
+        screenStarted = millis();
+        show("Masukkan nominal", "# untuk lanjut");
+      } else if (key == 'B') {
+        beginBalanceCheck();
+      }
+      break;
+    case Screen::Amount:
+      if (key >= '0' && key <= '9' && amountBuffer.length() < 8) {
+        amountBuffer += key;
+        show("Nominal Rp " + amountBuffer, "* hapus  # lanjut");
+      } else if (key == '*') {
+        if (!amountBuffer.isEmpty()) amountBuffer.remove(amountBuffer.length() - 1);
+        show("Nominal Rp " + amountBuffer, "* hapus  # lanjut");
+      } else if (key == '#') {
+        startPayment();
+      }
+      break;
+    case Screen::Pin:
+    case Screen::BalancePin:
+      if (key >= '0' && key <= '9' && pinBuffer.length() < 4) {
+        pinBuffer += key;
+        show("Masukkan PIN", String("****").substring(0, pinBuffer.length()));
+      } else if (key == '*') {
+        if (!pinBuffer.isEmpty()) pinBuffer.remove(pinBuffer.length() - 1);
+        show("Masukkan PIN", String("****").substring(0, pinBuffer.length()));
+      } else if (key == '#' && screen == Screen::Pin) {
+        submitPayment();
+      } else if (key == '#' && screen == Screen::BalancePin) {
+        submitBalancePin();
+      }
+      break;
+    case Screen::WaitingCard:
+    case Screen::BalanceCard:
+    case Screen::Result:
+      break;
+  }
+}
+
+void startProvisioning() {
+  WiFiManager manager;
+  WiFiManagerParameter serverField("server", "Server URL", baseUrl.c_str(), 160);
+  WiFiManagerParameter idField("device_id", "Device ID dari server", deviceId.c_str(), 32);
+  WiFiManagerParameter tokenField("device_token", "Device Token", "", 96);
+  WiFiManagerParameter caField("tls_ca", "Root CA PEM (wajib HTTPS)", caCertificate.c_str(), 1800);
+  manager.addParameter(&serverField);
+  manager.addParameter(&idField);
+  manager.addParameter(&tokenField);
+  manager.addParameter(&caField);
+  manager.setConfigPortalTimeout(300);
+  manager.setConnectTimeout(20);
+  manager.setSaveParamsCallback([&]() {
+    preferences.putString("server_url", serverField.getValue());
+    preferences.putString("device_id", idField.getValue());
+    if (strlen(tokenField.getValue()) > 0) preferences.putString("device_token", tokenField.getValue());
+    preferences.putString("tls_ca", caField.getValue());
+  });
+  const bool connected = manager.autoConnect("MGROUP-CASHIER-SETUP");
+  if (!connected) ESP.restart();
+  baseUrl = preferences.getString("server_url", "");
+  deviceId = preferences.getString("device_id", "");
+  deviceToken = preferences.getString("device_token", "");
+  caCertificate = preferences.getString("tls_ca", "");
+}
+
+void setupHardware() {
+  Wire.begin(PIN_OLED_SDA, PIN_OLED_SCL);
+  if (!display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR)) {
+    Serial.println("OLED SSD1306 tidak terdeteksi");
+  } else {
+    show("M-GROUP CASHIER", "Memulai...");
+  }
+
+  SPI.begin(PIN_RC522_SCK, PIN_RC522_MISO, PIN_RC522_MOSI, PIN_RC522_SS);
+  rfid.PCD_Init();
+  pinMode(PIN_STATUS_LED, OUTPUT);
+  digitalWrite(PIN_STATUS_LED, LOW);
+  pinMode(PIN_BUZZER, OUTPUT);
+  digitalWrite(PIN_BUZZER, LOW);
+}
+
+}  // namespace
+
+void setup() {
+  Serial.begin(115200);
+  delay(100);
+  preferences.begin("mg-cashier", false);
+  baseUrl = preferences.getString("server_url", "");
+  deviceId = preferences.getString("device_id", "");
+  deviceToken = preferences.getString("device_token", "");
+  caCertificate = preferences.getString("tls_ca", "");
+  bootCounter = preferences.getUInt("boot_count", 0) + 1;
+  preferences.putUInt("boot_count", bootCounter);
+
+  setupHardware();
+  if (baseUrl.isEmpty() || deviceId.isEmpty() || deviceToken.isEmpty() || WiFi.SSID().isEmpty()) {
+    startProvisioning();
+  } else {
+    WiFi.mode(WIFI_STA);
+    WiFi.begin();
+    const uint32_t started = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - started < 15000) delay(250);
+  }
+
+  configTime(7 * 3600, 0, "pool.ntp.org", "time.google.com");
+  api.begin(baseUrl, deviceId, deviceToken, caCertificate);
+  showHome();
+}
+
+void loop() {
+  handleKey(keypad.getKey());
+
+  if ((screen == Screen::WaitingCard || screen == Screen::BalanceCard) &&
+      millis() - screenStarted >= 30000) {
+    show("Waktu habis", "Silakan ulangi");
+    delay(1000);
+    showHome();
+  }
+
+  if (screen == Screen::WaitingCard || screen == Screen::BalanceCard) {
+    String uid;
+    if (readCard(uid)) {
+      currentUid = uid;
+      pinBuffer = "";
+      screen = screen == Screen::WaitingCard ? Screen::Pin : Screen::BalancePin;
+      screenStarted = millis();
+      show("Masukkan PIN", "----");
+    }
+  }
+
+  if (screen == Screen::Result && millis() - screenStarted >= 5000) showHome();
+  if (WiFi.status() == WL_CONNECTED) digitalWrite(PIN_STATUS_LED, HIGH);
+  else digitalWrite(PIN_STATUS_LED, LOW);
+}

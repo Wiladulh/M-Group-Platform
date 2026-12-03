@@ -6,6 +6,12 @@
 
 #include <WiFi.h>
 
+CashierWebSocket* CashierWebSocket::activeInstance_ = nullptr;
+
+void CashierWebSocket::eventThunk(WStype_t type, uint8_t* payload, size_t length) {
+  if (activeInstance_ != nullptr) activeInstance_->onEvent(type, payload, length);
+}
+
 void CashierWebSocket::begin(const String& baseUrl, const String& deviceId,
                              const String& deviceToken, const String& caCertificate,
                              MessageHandler handler) {
@@ -38,9 +44,8 @@ void CashierWebSocket::begin(const String& baseUrl, const String& deviceId,
   }
   if (host.length() == 0 || (secure && caCertificate.length() == 0)) return;
 
-  client_.onEvent([this](WStype_t type, uint8_t* payload, size_t length) {
-    onEvent(type, payload, length);
-  });
+  activeInstance_ = this;
+  client_.onEvent(eventThunk);
   client_.setReconnectInterval(5000);
   if (secure) {
     client_.beginSslWithCA(host.c_str(), port, "/ws/device", caCertificate.c_str());

@@ -246,7 +246,7 @@ void handleKey(char key) {
         amountBuffer += key;
         show("Nominal Rp " + amountBuffer, "* hapus  # lanjut");
       } else if (key == '*') {
-        if (!amountBuffer.isEmpty()) amountBuffer.remove(amountBuffer.length() - 1);
+        if (amountBuffer.length() > 0) amountBuffer.remove(amountBuffer.length() - 1);
         show("Nominal Rp " + amountBuffer, "* hapus  # lanjut");
       } else if (key == '#') {
         startPayment();
@@ -258,7 +258,7 @@ void handleKey(char key) {
         pinBuffer += key;
         show("Masukkan PIN", String("****").substring(0, pinBuffer.length()));
       } else if (key == '*') {
-        if (!pinBuffer.length() == 0) pinBuffer.remove(pinBuffer.length() - 1);
+        if (pinBuffer.length() > 0) pinBuffer.remove(pinBuffer.length() - 1);
         show("Masukkan PIN", String("****").substring(0, pinBuffer.length()));
       } else if (key == '#' && screen == Screen::Pin) {
         submitPayment();

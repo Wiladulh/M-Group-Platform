@@ -62,6 +62,8 @@ def get_member_cache(
         .where(
             OfflineAllowance.device_id == device.id,
             Member.id.in_(member_ids),
+            Member.status == "ACTIVE",
+            Card.status == "ACTIVE",
         )
         .order_by(Member.member_code, Card.uid)
     ).all()

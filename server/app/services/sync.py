@@ -116,6 +116,7 @@ class SyncService:
                     offline_allowance=allowance.amount,
                     pin_verifier=card.offline_verifier or "",
                     pin_salt=card.offline_salt or "",
+                    local_fail_count=card.pin_fail_count,
                     card_status=card.status,
                     entry_version=get_member_cache_entry_version(
                         self.session, member.id, device_id

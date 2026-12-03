@@ -8,7 +8,7 @@ from uuid import uuid4
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.config import Settings
+from app.config import get_settings
 from app.errors import DomainError
 from app.models import Card, CardBindSession, Member, OfflineAllowance
 from app.security.offline_pin import compute_offline_verifier, generate_salt
@@ -22,7 +22,7 @@ BIND_MODES = ("NEW_CARD", "REPLACE_CARD", "PIN_ONLY")
 
 
 def _candidate_hash(pin: str) -> str:
-    pepper = Settings().pin_pepper.get_secret_value().encode()
+    pepper = get_settings().pin_pepper.get_secret_value().encode()
     return hmac.new(pepper, pin.encode(), hashlib.sha256).hexdigest()
 
 

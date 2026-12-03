@@ -7,12 +7,12 @@ import hmac
 
 from cryptography.fernet import Fernet
 
-from app.config import Settings
+from app.config import get_settings
 
 
 def _load_fernet_key() -> bytes:
     """Load DATA_KEY and require Base64 encoding of exactly 32 raw bytes."""
-    encoded = Settings().data_key.get_secret_value()
+    encoded = get_settings().data_key.get_secret_value()
     normalized = encoded.translate(str.maketrans("-_", "+/"))
     try:
         raw = base64.b64decode(normalized, validate=True)

@@ -14,6 +14,17 @@ os.environ.setdefault(
 )
 
 
+@pytest.fixture(autouse=True)
+def _fresh_settings_cache():
+    # get_settings() is cached. Clear it around every test so env changes made with
+    # monkeypatch take effect, instead of bypassing the cache in production code.
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 @pytest.fixture(scope="session")
 def client():
     # Import lazily so missing env vars surface as test failures, not

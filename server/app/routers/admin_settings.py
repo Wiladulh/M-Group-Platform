@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
-from sqlalchemy import distinct, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_session
@@ -163,7 +163,7 @@ def audit_page(
                 "date_to": date_to or "",
             },
             "actions": db.scalars(
-                select(distinct(AuditLog.action)).order_by(AuditLog.action)
+                select(AuditLog.action).distinct().order_by(AuditLog.action)
             ).all(),
         },
     )

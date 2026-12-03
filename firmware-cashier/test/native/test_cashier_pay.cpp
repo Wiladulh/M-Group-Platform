@@ -279,6 +279,7 @@ int main() {
   testRetriesReuseTxnUuidThenStatusConfirms();
   testRetryWindowStopsAfterFifteenSeconds();
   testUnknownStatusOfflineAllowedQueuesPayment();
+  testOfflinePaymentRequiresDurablePersistence();
   testNotFoundOfflineRejectedWhenOverMax();
   testStatusUnknownShowsTxnForAdmin();
   testOfflineWrongPinLocksAfterThree();

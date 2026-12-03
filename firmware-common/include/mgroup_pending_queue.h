@@ -15,6 +15,7 @@ struct PendingTxn {
   int32_t slotNo = 0;         // 0 for manual Cashier payments
   std::string productId;      // empty for manual Cashier payments
   std::string dispenseResult; // "ok", "failed", or "unknown" (Vending only)
+  uint32_t pinFailEvents = 0;
 };
 
 // One line: payload|crc32hex. Payload fields are joined by '|' and must not contain '|' or newlines.
@@ -30,6 +31,7 @@ class PendingQueue {
   // Rejects a full queue, a duplicate txn_uuid, and fields that would break the line format.
   bool enqueue(const PendingTxn& txn);
   bool ack(const std::string& txnUuid);
+  bool hasPinFailureEvents(const std::string& uid) const;
 
   size_t size() const { return items_.size(); }
   size_t maxLength() const { return maxLength_; }

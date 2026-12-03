@@ -14,8 +14,8 @@ void CashierApi::begin(const String& baseUrl, const String& deviceId,
 
 bool CashierApi::request(const char* method, const String& path, const String& body,
                          int& statusCode, String& responseBody) {
-  if (WiFi.status() != WL_CONNECTED || baseUrl_.isEmpty() ||
-      deviceId_.isEmpty() || deviceToken_.isEmpty()) return false;
+  if (WiFi.status() != WL_CONNECTED || baseUrl_.length() == 0 ||
+      deviceId_.length() == 0 || deviceToken_.length() == 0) return false;
 
   HTTPClient http;
   WiFiClient plainClient;
@@ -67,11 +67,12 @@ mgroup::ServerReply CashierApi::parsePaymentResponse(int statusCode, const Strin
   }
 
   if (statusCode >= 200 && statusCode < 300) {
-    if (transactionStatus) {
-      reply.status = doc["status"] | "";
-    }
+    if (!doc["txn_uuid"].is<const char*>() || !doc["status"].is<const char*>() ||
+        !doc["balance_after"].is<int64_t>()) return reply;
+    reply.status = doc["status"].as<String>().c_str();
+    if (!transactionStatus && reply.status != "COMPLETED") return reply;
     reply.kind = mgroup::ServerReply::Kind::Ok;
-    reply.balanceAfter = doc["balance_after"] | int64_t(0);
+    reply.balanceAfter = doc["balance_after"].as<int64_t>();
     return reply;
   }
 
@@ -132,8 +133,12 @@ bool CashierApi::balanceCheck(const String& uid, const String& pin, int64_t time
     errorCode = result["error"]["code"] | "HTTP_ERROR";
     return false;
   }
+  if (!result["full_name"].is<const char*>() || !result["balance"].is<int64_t>()) {
+    errorCode = "INVALID_RESPONSE";
+    return false;
+  }
 
-  memberName = result["full_name"] | "";
-  balance = result["balance"] | int64_t(0);
+  memberName = result["full_name"].as<String>();
+  balance = result["balance"].as<int64_t>();
   return true;
 }

@@ -49,7 +49,7 @@ def get_member_cache(
                 "details": {"since": since, "cache_version": current},
             },
         )
-    if since == current:
+    if since == current and since != 0:
         return MemberCacheResponse(cache_version=current, entries=[])
 
     member_ids = compute_cached_members_for_device(session, device.id, limit=100)
@@ -70,7 +70,7 @@ def get_member_cache(
     entries = []
     for allowance, member, card in rows:
         entry_version = get_member_cache_entry_version(session, member.id, device.id)
-        if entry_version <= since:
+        if since != 0 and entry_version <= since:
             continue
         entries.append(
             {

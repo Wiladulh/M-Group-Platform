@@ -4,17 +4,30 @@ import base64
 import binascii
 from functools import lru_cache
 
-from pydantic import SecretStr, field_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class ProductionConfigError(RuntimeError):
+    """Raised for unsafe production configuration.
+
+    This is deliberately not a ValueError. Pydantic wraps ValueError in ValidationError and
+    echoes the whole input, which would print DATA_KEY into logs. Other exceptions propagate as-is.
+    """
+
+
+DEFAULT_ADMIN_PASSWORD = "local-dev-change-this-password"
+DEFAULT_PIN_PEPPER = "local-development-pin-pepper-change-me"
 
 
 class Settings(BaseSettings):
     """Runtime configuration for the M-Group server."""
 
     admin_username: str = "admin"
-    admin_password: SecretStr = SecretStr("local-dev-change-this-password")
+    admin_password: SecretStr = SecretStr(DEFAULT_ADMIN_PASSWORD)
     data_key: SecretStr = SecretStr("CHANGE_ME_BASE64_OF_32_RANDOM_BYTES")
-    pin_pepper: SecretStr = SecretStr("local-development-pin-pepper-change-me")
+    pin_pepper: SecretStr = SecretStr(DEFAULT_PIN_PEPPER)
+    app_env: str = "development"  # set APP_ENV=production on real deployments
     app_version: str = "1.3.0"
     enable_api_docs: bool = True
     alert_webhook_url: str = ""
@@ -33,6 +46,21 @@ class Settings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
     )
+
+    @model_validator(mode="after")
+    def refuse_default_secrets_in_production(self) -> "Settings":
+        """Refuse to start in production with the development placeholders for admin or PIN secrets."""
+        if self.app_env.lower() != "production":
+            return self
+        if self.admin_password.get_secret_value() == DEFAULT_ADMIN_PASSWORD:
+            raise ProductionConfigError(
+                "ADMIN_PASSWORD masih nilai default; ganti sebelum APP_ENV=production"
+            )
+        if self.pin_pepper.get_secret_value() == DEFAULT_PIN_PEPPER:
+            raise ProductionConfigError(
+                "PIN_PEPPER masih nilai default; ganti sebelum APP_ENV=production"
+            )
+        return self
 
     @field_validator("data_key")
     @classmethod

@@ -263,3 +263,12 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Kontrak sesi `PaymentService` didokumentasikan: sesi tanpa penulisan yang belum di-flush, dan layanan mengelola commit-nya sendiri. Perilaku tidak berubah.
 - Tidak dikerjakan: merapikan migrasi 0002–0007. Migrasi yang sudah ada tidak diubah.
 - Diuji: suite penuh lulus, coverage 90,53%, lint bersih.
+
+## P18-b — Koreksi review ChatGPT (media persisten, guard produksi)
+
+- Media produk: `MEDIA_DIR` di compose sekarang `/app/server/data/media`, sehingga gambar ikut volume `./data`. Sebelumnya `./media` berada di luar volume dan tidak bisa ditulis oleh user non-root.
+- `APP_ENV` baru (default `development`). Compose mengatur `production`. Di mode production, start ditolak jika `ADMIN_PASSWORD` atau `PIN_PEPPER` masih nilai default.
+- Guard memakai `ProductionConfigError` (bukan `ValueError`), supaya Pydantic tidak menyertakan input dan tidak mencetak `DATA_KEY` ke log. Pesan error tanpa secret dan proses keluar dengan kode 1.
+- `DEPLOY.md` dikoreksi: klaim backup media diperjelas dengan `MEDIA_DIR=./data/media` dan `DATABASE_URL`.
+- Diuji: 4 tes guard baru (`tests/test_config_guard.py`), termasuk tes bahwa pesan error tidak memuat secret. Suite penuh lulus, coverage 90,55%.
+- Belum diuji: Docker build (daemon tidak tersedia). Persistensi media belum diuji dengan unggah gambar sungguhan lewat container.

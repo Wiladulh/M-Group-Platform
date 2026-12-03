@@ -16,7 +16,13 @@ File `server/.env` dibuat dari `server/.env.example`. Wajib diganti sebelum dipa
 | `PIN_PEPPER` | String acak panjang yang stabil. Dipakai untuk hash PIN member. |
 | `SECURE_COOKIES` | `true` jika akses lewat HTTPS. |
 
-Compose menimpa `DATABASE_URL` ke `sqlite:////app/server/data/mgroup.db` sehingga database berada di volume `./data`.
+Compose menimpa tiga variabel dan menyimpan semua data di volume `./data` (`server/data/`):
+
+- `DATABASE_URL=sqlite:////app/server/data/mgroup.db`
+- `MEDIA_DIR=/app/server/data/media`, tempat gambar produk disimpan
+- `APP_ENV=production`, yang mengaktifkan penolakan start jika `ADMIN_PASSWORD` atau `PIN_PEPPER` masih nilai default. Server menolak start dengan pesan yang menyebut variabel yang bermasalah.
+
+Di luar Docker, `APP_ENV` default `development` sehingga nilai default masih diterima untuk pengembangan lokal.
 
 Generate nilai rahasia:
 
@@ -37,7 +43,14 @@ Saat start, container menjalankan `alembic upgrade head` lalu uvicorn. Health ch
 
 ## Backup
 
-`tools/backup.sh` membuat salinan SQLite dengan perintah `.backup` dan menyalin media produk. Jalankan dari host saat server menyala. Simpan salinan di luar server.
+`tools/backup.sh` membuat salinan SQLite dengan perintah `.backup` dan menyalin media produk. Dengan Docker, data ada di `server/data/`, sehingga jalankan dari host dengan:
+
+```bash
+cd server
+DATABASE_URL=sqlite:///./data/mgroup.db MEDIA_DIR=./data/media ../tools/backup.sh
+```
+
+Variabel `DATABASE_URL` dan `MEDIA_DIR` sama dengan yang dibaca `tools/backup.sh`. Simpan salinan di luar server.
 
 ## Reset password admin
 

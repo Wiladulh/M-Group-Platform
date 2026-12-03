@@ -2,6 +2,12 @@ name: Cashier Firmware Build
 
 on:
   workflow_dispatch:
+    inputs:
+      target_ref:
+        description: "Branch or commit to build"
+        required: true
+        default: "feature/cashier-operator-topup"
+        type: string
 
 permissions:
   contents: read
@@ -11,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -22,10 +30,14 @@ jobs:
         shell: bash
         run: |
           set -eu
+          echo "=== Checked out source ==="
+          git rev-parse HEAD
           echo "=== PlatformIO project dependencies ==="
           pio pkg list -d firmware/cashier
-          echo "=== Relevant headers ==="
-          find "$HOME/.platformio/packages" -type f \\( -name 'gcm.h' -o -name 'crypto.h' -o -name 'esp_gcm.h' \\) -print
+          echo "=== Relevant crypto headers ==="
+          find "$HOME/.platformio/packages" -type f -name 'gcm.h' -print
+          find "$HOME/.platformio/packages" -type f -name 'crypto.h' -print
+          find "$HOME/.platformio/packages" -type f -name 'esp_gcm.h' -print
           echo "=== GCM API declarations in installed packages ==="
           grep -R -n -E 'mbedtls_gcm_(init|setkey|crypt_and_tag|auth_decrypt)|psa_aead_(encrypt|decrypt)|psa_crypto_init' "$HOME/.platformio/packages" --include='*.h' | head -n 160 || true
           echo "=== WiFiManager source header ==="

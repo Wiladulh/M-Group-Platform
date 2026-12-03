@@ -61,6 +61,7 @@ String currentUid;
 enum class Screen : uint8_t { Home, Amount, WaitingCard, Pin, Result, BalanceCard, BalancePin };
 Screen screen = Screen::Home;
 uint32_t screenStarted = 0;
+uint32_t lastRfidPollMs = 0;
 
 void show(const String& first, const String& second = "") {
   display.clearDisplay();
@@ -223,6 +224,7 @@ void submitBalancePin() {
 
 void handleKey(char key) {
   if (key == NO_KEY) return;
+  screenStarted = millis();
   if (key == 'D') {
     showHome();
     return;
@@ -293,8 +295,13 @@ void startProvisioning() {
     if (strlen(tokenField.getValue()) > 0) preferences.putString("device_token", tokenField.getValue());
     preferences.putString("tls_ca", caField.getValue());
   });
-  const bool connected = manager.autoConnect("MGROUP-CASHIER-SETUP", setupPassword.c_str());
-  if (!connected) ESP.restart();
+  const bool portalSaved = manager.startConfigPortal("MGROUP-CASHIER-SETUP", setupPassword.c_str());
+  if (!portalSaved) ESP.restart();
+  if (WiFi.status() != WL_CONNECTED) {
+    WiFi.begin();
+    const uint32_t started = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - started < 20000) delay(250);
+  }
   baseUrl = preferences.getString("server_url", "");
   deviceId = preferences.getString("device_id", "");
   deviceToken = preferences.getString("device_token", "");
@@ -353,14 +360,17 @@ void setup() {
 void loop() {
   handleKey(keypad.getKey());
 
-  if ((screen == Screen::WaitingCard || screen == Screen::BalanceCard) &&
+  if ((screen == Screen::WaitingCard || screen == Screen::BalanceCard ||
+       screen == Screen::Pin || screen == Screen::BalancePin) &&
       millis() - screenStarted >= 30000) {
     show("Waktu habis", "Silakan ulangi");
     delay(1000);
     showHome();
   }
 
-  if (screen == Screen::WaitingCard || screen == Screen::BalanceCard) {
+  if ((screen == Screen::WaitingCard || screen == Screen::BalanceCard) &&
+      millis() - lastRfidPollMs >= 100) {
+    lastRfidPollMs = millis();
     String uid;
     if (readCard(uid)) {
       currentUid = uid;

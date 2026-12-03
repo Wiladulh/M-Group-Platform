@@ -501,6 +501,19 @@ def test_batch_size_limit():
         SyncBatch(batch_uuid="too-many", items=items)
 
 
+def test_sync_batch_rejects_duplicate_transaction_ids():
+    from pydantic import ValidationError
+
+    item = SyncItem(
+        txn_uuid="duplicate-in-batch",
+        uid="A1B2C3D4",
+        price=100,
+        offline_ts=1,
+    )
+    with pytest.raises(ValidationError, match="txn_uuid must be unique"):
+        SyncBatch(batch_uuid="duplicate-batch", items=[item, item])
+
+
 def test_sync_requires_device_auth(client):
     response = client.get("/api/v1/device/member-cache?since=0")
     assert response.status_code == 401

@@ -16,6 +16,22 @@ jobs:
           python-version: "3.12"
       - name: Install PlatformIO
         run: python -m pip install --upgrade platformio
+      - name: Install Cashier platform packages
+        run: pio pkg install -d firmware/cashier
+      - name: Inspect installed ESP32 crypto headers and APIs
+        shell: bash
+        run: |
+          set -eu
+          echo "=== PlatformIO project dependencies ==="
+          pio pkg list -d firmware/cashier
+          echo "=== Relevant headers ==="
+          find "$HOME/.platformio/packages" -type f \\( -name 'gcm.h' -o -name 'crypto.h' -o -name 'esp_gcm.h' \\) -print
+          echo "=== GCM API declarations in installed packages ==="
+          grep -R -n -E 'mbedtls_gcm_(init|setkey|crypt_and_tag|auth_decrypt)|psa_aead_(encrypt|decrypt)|psa_crypto_init' "$HOME/.platformio/packages" --include='*.h' | head -n 160 || true
+          echo "=== WiFiManager source header ==="
+          find "$HOME/.platformio" -type f -name 'WiFiManager.h' -print
+          echo "=== Source include and WiFiManager usage ==="
+          grep -n -E '^#include|WiFiManager' firmware/cashier/src/main.cpp | head -n 100
       - name: Run existing Cashier native tests
         run: make -C firmware-cashier/test/native test
       - name: Run shared firmware native tests

@@ -207,6 +207,11 @@ def test_admin_session_monitor_idempotent(background_db):
 
 def test_all_four_loops_registered_in_lifespan(monkeypatch):
     import app.main as main
+    from app.config import get_settings
+
+    # Loops are disabled for the rest of the suite (conftest); this test needs them on.
+    monkeypatch.setenv("BACKGROUND_LOOPS_ENABLED", "true")
+    get_settings.cache_clear()
 
     async def no_op():
         return None

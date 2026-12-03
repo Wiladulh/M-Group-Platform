@@ -12,6 +12,9 @@ os.environ.setdefault(
     "DATA_KEY",
     base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
 )
+# App lifespan loops run their first pass immediately and share the test DB connection
+# (StaticPool) with test bodies. Tests that need them set the flag back to true.
+os.environ["BACKGROUND_LOOPS_ENABLED"] = "false"
 
 
 @pytest.fixture(autouse=True)

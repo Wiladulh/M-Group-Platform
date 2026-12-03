@@ -126,7 +126,10 @@ def create_member_form(
     }
     if not csrf_token or not _valid(csrf_token, "admin-csrf:"):
         context = _form_context(
-            user, _token("admin-csrf:"), {"csrf_token": "Token CSRF tidak valid"}, form
+            user,
+            _token("admin-csrf:"),
+            {"csrf_token": "Token CSRF tidak valid"},  # nosec B105
+            form,  # nosec B105
         )
         return templates.TemplateResponse(
             request, "admin/members/form.html", context, status_code=403
@@ -253,7 +256,10 @@ def member_edit_submit(
     if not csrf_token or not _valid(csrf_token, "admin-csrf:"):
         context = {
             **_form_context(
-                user, _token("admin-csrf:"), {"csrf_token": "Token CSRF tidak valid"}, form
+                user,
+                _token("admin-csrf:"),
+                {"csrf_token": "Token CSRF tidak valid"},  # nosec B105
+                form,  # nosec B105
             ),
             **context_base,
         }

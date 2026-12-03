@@ -2,10 +2,13 @@
 
 import base64
 import binascii
+import logging
 from functools import lru_cache
 
 from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
 
 
 class ProductionConfigError(RuntimeError):
@@ -16,8 +19,10 @@ class ProductionConfigError(RuntimeError):
     """
 
 
-DEFAULT_ADMIN_PASSWORD = "local-dev-change-this-password"
-DEFAULT_PIN_PEPPER = "local-development-pin-pepper-change-me"
+# Konstanta default development; ditolak saat APP_ENV=production.
+DEFAULT_ADMIN_PASSWORD = "local-dev-change-this-password"  # nosec B105
+# Konstanta default development; ditolak saat APP_ENV=production.
+DEFAULT_PIN_PEPPER = "local-development-pin-pepper-change-me"  # nosec B105
 
 
 class Settings(BaseSettings):
@@ -37,6 +42,8 @@ class Settings(BaseSettings):
     session_cookie_name: str = "mg_admin_session"
     session_idle_minutes: int = 1440
     secure_cookies: bool = False
+    # Dimatikan di pytest (tests/conftest.py): loop latar memakai koneksi DB yang sama dengan tes.
+    background_loops_enabled: bool = True
     login_rate_limit_attempts: int = 5
     login_rate_limit_window_minutes: int = 15
 
@@ -59,6 +66,11 @@ class Settings(BaseSettings):
         if self.pin_pepper.get_secret_value() == DEFAULT_PIN_PEPPER:
             raise ProductionConfigError(
                 "PIN_PEPPER masih nilai default; ganti sebelum APP_ENV=production"
+            )
+        if not self.secure_cookies:
+            logger.warning(
+                "SECURE_COOKIES=false di APP_ENV=production; cookie sesi admin tanpa flag Secure. "
+                "Set SECURE_COOKIES=true jika akses lewat HTTPS."
             )
         return self
 

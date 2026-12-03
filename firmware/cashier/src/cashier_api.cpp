@@ -32,8 +32,8 @@ bool CashierApi::request(const char* method, const String& path, const String& b
   }
   if (!started) return false;
 
-  http.setConnectTimeout(3000);
-  http.setTimeout(5000);
+  http.setConnectTimeout(2000);
+  http.setTimeout(3000);
   http.addHeader("Accept", "application/json");
   http.addHeader("Content-Type", "application/json");
   http.addHeader("Authorization", "Bearer " + deviceToken_);

@@ -21,6 +21,7 @@
 #include "pending_queue_storage.h"
 #include "member_cache_storage.h"
 #include "offline_pin_verifier.h"
+#include "cashier_websocket.h"
 
 namespace {
 constexpr uint32_t kQueueCapacity = 500;
@@ -29,6 +30,7 @@ Adafruit_SSD1306 display(128, 64, &Wire, -1);
 MFRC522 rfid(PIN_RC522_SS, PIN_RC522_RST);
 Preferences preferences;
 CashierApi api;
+CashierWebSocket webSocket;
 mgroup::MemberCache memberCache;
 mgroup::PendingQueue pendingQueue(kQueueCapacity);
 PendingQueueStorage pendingQueueStorage;
@@ -67,12 +69,19 @@ String caCertificate;
 String amountBuffer;
 String pinBuffer;
 String currentUid;
-enum class Screen : uint8_t { Home, Amount, WaitingCard, Pin, Result, BalanceCard, BalancePin };
+enum class Screen : uint8_t { Home, Amount, WaitingCard, Pin, Result, BalanceCard, BalancePin, BindCard, BindWaiting, BindPin, BindConfirm };
 Screen screen = Screen::Home;
 uint32_t screenStarted = 0;
 uint32_t lastRfidPollMs = 0;
 uint32_t lastQueueSyncMs = 0;
 uint32_t lastCacheRefreshMs = 0;
+bool cacheRefreshRequested = false;
+bool bindingActive = false;
+String bindSessionUuid;
+String bindMemberName;
+String bindPinBuffer;
+uint32_t bindTimeoutMs = 90000;
+uint32_t bindingStartedMs = 0;
 
 void show(const String& first, const String& second = "") {
   display.clearDisplay();
@@ -215,7 +224,7 @@ void refreshServerState(bool force) {
 
   mgroup::OfflineSettings remoteSettings;
   if (api.getOfflineSettings(remoteSettings)) {
-    offlineSettings.enabled = false;  // Offline debit stays gated until PIN-failure reconciliation is implemented.
+    offlineSettings.enabled = false;  // Offline debit remains gated pending PIN-failure reconciliation.
     offlineSettings.txnMax = remoteSettings.txnMax;
     offlineSettings.maxWindowSeconds = remoteSettings.maxWindowSeconds;
     preferences.putBool("offline_enabled", offlineSettings.enabled);
@@ -253,6 +262,69 @@ void syncPendingQueue() {
     return;
   }
   refreshServerState(true);
+}
+
+void handleWebSocketMessage(const String& type, JsonObjectConst data) {
+  if (type == "bind.start") {
+    bindSessionUuid = data["session_uuid"] | "";
+    bindMemberName = data["member_name"] | "";
+    bindTimeoutMs = data["timeout_s"].is<uint32_t>()
+                        ? data["timeout_s"].as<uint32_t>() * 1000UL
+                        : 90000UL;
+    bindingActive = bindSessionUuid.length() > 0;
+    bindingStartedMs = millis();
+    bindPinBuffer = "";
+    pinBuffer = "";
+    if (bindingActive) {
+      screen = Screen::BindCard;
+      screenStarted = millis();
+      show("Binding: " + bindMemberName, "Tempelkan kartu");
+    }
+  } else if (type == "bind.pin_required") {
+    if (bindingActive && data["session_uuid"].as<String>() == bindSessionUuid) {
+      pinBuffer = "";
+      screen = Screen::BindPin;
+      screenStarted = millis();
+      show("Buat PIN 4 digit", "# untuk lanjut");
+    }
+  } else if (type == "bind.error") {
+    if (bindingActive && data["session_uuid"].as<String>() == bindSessionUuid) {
+      const String code = data["code"] | "BIND_FAILED";
+      const String message = data["message"] | "Binding gagal";
+      pinBuffer = "";
+      if (code == "VALIDATION_ERROR") {
+        screen = Screen::BindPin;
+        screenStarted = millis();
+        show("PIN tidak cocok", "Ulangi PIN baru");
+      } else {
+        bindingActive = false;
+        screen = Screen::Result;
+        screenStarted = millis();
+        show("BINDING GAGAL", message);
+      }
+    }
+  } else if (type == "bind.done") {
+    if (bindingActive && data["session_uuid"].as<String>() == bindSessionUuid) {
+      bindingActive = false;
+      cacheRefreshRequested = true;
+      screen = Screen::Result;
+      screenStarted = millis();
+      show("KARTU BERHASIL", data["uid_masked"] | "Aktif");
+    }
+  } else if (type == "bind.cancel") {
+    if (bindingActive && data["session_uuid"].as<String>() == bindSessionUuid) {
+      bindingActive = false;
+      showHome();
+    }
+  } else if (type == "cache.invalidate" || type == "cache.update" ||
+             type == "card.status_changed" || type == "config.changed") {
+    cacheRefreshRequested = true;
+  } else if (type == "force_disconnect") {
+    bindingActive = false;
+    show("PERANGKAT DICABUT", "Hubungi admin");
+    screen = Screen::Result;
+    screenStarted = millis();
+  }
 }
 
 void beginBalanceCheck() {
@@ -295,6 +367,10 @@ void handleKey(char key) {
   if (key == NO_KEY) return;
   screenStarted = millis();
   if (key == 'D') {
+    if (bindingActive && webSocket.connected()) {
+      webSocket.sendCancel(bindSessionUuid, "cancelled_by_device");
+    }
+    bindingActive = false;
     showHome();
     return;
   }
@@ -335,6 +411,45 @@ void handleKey(char key) {
         submitBalancePin();
       }
       break;
+    case Screen::BindPin:
+      if (key >= '0' && key <= '9' && pinBuffer.length() < 4) {
+        pinBuffer += key;
+        show("Buat PIN", String("****").substring(0, pinBuffer.length()));
+      } else if (key == '*' && pinBuffer.length() > 0) {
+        pinBuffer.remove(pinBuffer.length() - 1);
+        show("Buat PIN", String("****").substring(0, pinBuffer.length()));
+      } else if (key == '#' && validPin(pinBuffer)) {
+        bindPinBuffer = pinBuffer;
+        pinBuffer = "";
+        screen = Screen::BindConfirm;
+        screenStarted = millis();
+        show("Ulangi PIN", "****");
+      }
+      break;
+    case Screen::BindConfirm:
+      if (key >= '0' && key <= '9' && pinBuffer.length() < 4) {
+        pinBuffer += key;
+        show("Ulangi PIN", String("****").substring(0, pinBuffer.length()));
+      } else if (key == '*' && pinBuffer.length() > 0) {
+        pinBuffer.remove(pinBuffer.length() - 1);
+        show("Ulangi PIN", String("****").substring(0, pinBuffer.length()));
+      } else if (key == '#' && validPin(pinBuffer)) {
+        if (webSocket.sendPinSubmitted(bindSessionUuid, bindPinBuffer, pinBuffer)) {
+          screen = Screen::BindWaiting;
+          screenStarted = millis();
+          show("Menyimpan PIN", "Tunggu server");
+        } else {
+          show("WS TERPUTUS", "Binding dibatalkan");
+          bindingActive = false;
+          screen = Screen::Result;
+          screenStarted = millis();
+        }
+        bindPinBuffer = "";
+        pinBuffer = "";
+      }
+      break;
+    case Screen::BindCard:
+    case Screen::BindWaiting:
     case Screen::WaitingCard:
     case Screen::BalanceCard:
     case Screen::Result:
@@ -439,6 +554,7 @@ void setup() {
   const uint32_t ntpStarted = millis();
   while (deviceClock.epochSeconds() == 0 && millis() - ntpStarted < 10000) delay(250);
   api.begin(baseUrl, deviceId, deviceToken, caCertificate);
+  webSocket.begin(baseUrl, deviceId, deviceToken, caCertificate, handleWebSocketMessage);
   offlineSettings.enabled = false;
   offlineSettings.txnMax = preferences.getUInt("offline_txn_max", 30000);
   offlineSettings.maxWindowSeconds = preferences.getUInt("offline_window_s", 86400);
@@ -449,9 +565,22 @@ void setup() {
 }
 
 void loop() {
+  webSocket.loop();
   handleKey(keypad.getKey());
   syncPendingQueue();
   refreshServerState(false);
+  if (cacheRefreshRequested && WiFi.status() == WL_CONNECTED) {
+    cacheRefreshRequested = false;
+    refreshServerState(true);
+  }
+
+  if (bindingActive && millis() - bindingStartedMs >= bindTimeoutMs) {
+    if (webSocket.connected()) webSocket.sendCancel(bindSessionUuid, "timeout");
+    bindingActive = false;
+    show("Binding kedaluwarsa", "Ulangi dari admin");
+    screen = Screen::Result;
+    screenStarted = millis();
+  }
 
   if ((screen == Screen::WaitingCard || screen == Screen::BalanceCard ||
        screen == Screen::Pin || screen == Screen::BalancePin) &&
@@ -461,16 +590,29 @@ void loop() {
     showHome();
   }
 
-  if ((screen == Screen::WaitingCard || screen == Screen::BalanceCard) &&
-      millis() - lastRfidPollMs >= 100) {
+  if ((screen == Screen::WaitingCard || screen == Screen::BalanceCard ||
+       screen == Screen::BindCard) && millis() - lastRfidPollMs >= 100) {
     lastRfidPollMs = millis();
     String uid;
     if (readCard(uid)) {
-      currentUid = uid;
-      pinBuffer = "";
-      screen = screen == Screen::WaitingCard ? Screen::Pin : Screen::BalancePin;
-      screenStarted = millis();
-      show("Masukkan PIN", "----");
+      if (screen == Screen::BindCard) {
+        if (webSocket.sendCardScanned(bindSessionUuid, uid, deviceClock.epochSeconds())) {
+          screen = Screen::BindWaiting;
+          screenStarted = millis();
+          show("Kartu terbaca", "Validasi server");
+        } else {
+          bindingActive = false;
+          screen = Screen::Result;
+          screenStarted = millis();
+          show("WS TERPUTUS", "Binding dibatalkan");
+        }
+      } else {
+        currentUid = uid;
+        pinBuffer = "";
+        screen = screen == Screen::WaitingCard ? Screen::Pin : Screen::BalancePin;
+        screenStarted = millis();
+        show("Masukkan PIN", "----");
+      }
     }
   }
 

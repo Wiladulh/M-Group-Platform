@@ -19,6 +19,8 @@
 #include "mgroup_pending_queue.h"
 #include "mgroup_util.h"
 #include "pending_queue_storage.h"
+#include "member_cache_storage.h"
+#include "offline_pin_verifier.h"
 
 namespace {
 constexpr uint32_t kQueueCapacity = 500;
@@ -30,7 +32,9 @@ CashierApi api;
 mgroup::MemberCache memberCache;
 mgroup::PendingQueue pendingQueue(kQueueCapacity);
 PendingQueueStorage pendingQueueStorage;
+MemberCacheStorage memberCacheStorage;
 bool pendingQueueStorageReady = false;
+bool memberCacheStorageReady = false;
 mgroup::OfflineSettings offlineSettings;
 uint32_t bootCounter = 0;
 uint32_t transactionSequence = 0;
@@ -175,7 +179,10 @@ void submitPayment() {
   offlineSettings.enabled = false;
   mgroup::CashierPay payment(api, deviceClock, memberCache, pendingQueue,
                              offlineSettings,
-                             [](const std::string&, const std::string&) { return false; },
+                             [](const std::string& uid, const std::string& pin) {
+                               const mgroup::CacheEntry* entry = memberCache.find(uid);
+                               return entry != nullptr && verifyOfflinePin(pin, *entry);
+                             },
                              deviceId.c_str(), bootCounter,
                              [](const mgroup::PendingQueue&) {
                                return pendingQueueStorageReady &&
@@ -391,6 +398,12 @@ void setup() {
     Serial.printf("Persistent queue recovered: %u records, %u corrupt\n",
                   static_cast<unsigned>(pendingQueue.size()),
                   static_cast<unsigned>(pendingQueueStorage.corruptRecords()));
+  }
+  if (pendingQueueStorageReady) {
+    memberCacheStorageReady = memberCacheStorage.begin(memberCache);
+    if (!memberCacheStorageReady) {
+      Serial.println("Encrypted member cache unavailable; offline payments disabled");
+    }
   }
   if (baseUrl.length() == 0 || deviceId.length() == 0 || deviceToken.length() == 0 || WiFi.SSID().length() == 0) {
     startProvisioning();

@@ -112,7 +112,8 @@ struct Fixture {
     };
   }
   CashierPay make() {
-    return CashierPay(link, clock, cache, queue, settings, verifier(), "CSH-001", 7,\n                      [this](const PendingQueue&) { ++persistCalls; return persistOk; });
+    return CashierPay(link, clock, cache, queue, settings, verifier(), "CSH-001", 7,
+                      [this](const PendingQueue&) { ++persistCalls; return persistOk; });
   }
 };
 

@@ -201,6 +201,18 @@ static void testPendingQueue() {
   // Garbage line is also counted as corrupt.
   CHECK(after.load({"not-a-line", lines[0]}) == 1);
 
+  PendingQueue duplicateRecovery(3);
+  CHECK(duplicateRecovery.load({lines[0], lines[0], lines[1]}) == 1);
+  CHECK(duplicateRecovery.size() == 2);
+
+  PendingQueue boundedRecovery(1);
+  CHECK(boundedRecovery.load(lines) == 2);
+  CHECK(boundedRecovery.size() == 1);
+
+  PendingTxn invalid = txn("CSH-001-1-9-eeeeeeee", "UID9", 0);
+  CHECK(duplicateRecovery.load({encodePendingLine(invalid)}) == 1);
+  CHECK(duplicateRecovery.size() == 0);
+
   CHECK(after.ack("CSH-001-1-1-aaaaaaaa"));
   CHECK(!after.ack("CSH-001-1-1-aaaaaaaa"));
   CHECK(after.size() == 0);

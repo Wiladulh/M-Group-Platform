@@ -19,6 +19,8 @@ class CashierWebSocket {
   bool sendCancel(const String& sessionUuid, const String& reason);
 
  private:
+  static void eventThunk(WStype_t type, uint8_t* payload, size_t length);
+  static CashierWebSocket* activeInstance_;
   void onEvent(WStype_t type, uint8_t* payload, size_t length);
   void sendHello();
   void sendPing();

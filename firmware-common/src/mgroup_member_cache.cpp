@@ -47,12 +47,13 @@ void MemberCache::invalidate(const std::vector<std::string>& uids, bool all) {
 bool MemberCache::recordPinFailure(const std::string& uid) {
   CacheEntry* entry = findMutable(uid);
   if (entry == nullptr) return false;
-  entry->localFailCount += 1;
+  if (entry->localFailCount < UINT32_MAX) ++entry->localFailCount;
+  if (entry->pendingPinFailEvents < UINT32_MAX) ++entry->pendingPinFailEvents;
   return entry->localFailCount >= kLocalPinLimit;
 }
 
 void MemberCache::recordPinSuccess(const std::string& uid) {
-  if (CacheEntry* entry = findMutable(uid)) entry->localFailCount = 0;
+  if (CacheEntry* entry = findMutable(uid)) entry->localFailCount = entry->serverFailCount;
 }
 
 bool MemberCache::isPinLocked(const std::string& uid) const {

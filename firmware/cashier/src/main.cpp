@@ -28,6 +28,7 @@ CashierApi api;
 mgroup::MemberCache memberCache;
 mgroup::PendingQueue pendingQueue(kQueueCapacity);
 PendingQueueStorage pendingQueueStorage;
+bool pendingQueueStorageReady = false;
 mgroup::OfflineSettings offlineSettings;
 uint32_t bootCounter = 0;
 uint32_t transactionSequence = 0;
@@ -172,7 +173,7 @@ void submitPayment() {
   mgroup::CashierPay payment(api, deviceClock, memberCache, pendingQueue,
                              offlineSettings,
                              [](const std::string&, const std::string&) { return false; },
-                             deviceId.c_str(), bootCounter);
+                             deviceId.c_str(), bootCounter,\n                             [](const mgroup::PendingQueue&) {\n                               return pendingQueueStorageReady &&\n                                      pendingQueueStorage.save(pendingQueue);\n                             });
   show("Memproses bayar", "Mohon tunggu");
   const mgroup::PayResult result = payment.pay(input);
   pinBuffer = "";
@@ -280,7 +281,8 @@ void startProvisioning() {
   const uint32_t setupCode = esp_random() % 90000000UL + 10000000UL;
   const String setupPassword = String(setupCode);
   show("Setup Wi-Fi", setupPassword);
-  Serial.printf("Setup AP password: %s\\n", setupPassword.c_str());
+  Serial.printf("Setup AP password: %s
+", setupPassword.c_str());
   WiFiManagerParameter serverField("server", "Server URL", baseUrl.c_str(), 160);
   WiFiManagerParameter idField("device_id", "Device ID dari server", deviceId.c_str(), 32);
   WiFiManagerParameter tokenField("device_token", "Device Token", "", 96);
@@ -345,10 +347,11 @@ void setup() {
   preferences.putUInt("boot_count", bootCounter);
 
   setupHardware();
-  if (!pendingQueueStorage.begin(pendingQueue)) {
+  pendingQueueStorageReady = pendingQueueStorage.begin(pendingQueue);\n  if (!pendingQueueStorageReady) {
     Serial.println("Persistent queue unavailable; offline payments must remain disabled");
   } else {
-    Serial.printf("Persistent queue recovered: %u records, %u corrupt\\n",
+    Serial.printf("Persistent queue recovered: %u records, %u corrupt
+",
                   static_cast<unsigned>(pendingQueue.size()),
                   static_cast<unsigned>(pendingQueueStorage.corruptRecords()));
   }

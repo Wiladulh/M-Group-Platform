@@ -93,6 +93,8 @@ class SyncService:
             .where(
                 OfflineAllowance.device_id == device_id,
                 Member.id.in_(member_ids),
+                Member.status == "ACTIVE",
+                Card.status == "ACTIVE",
             )
             .order_by(Member.member_code, Card.uid)
         ).all()
@@ -112,6 +114,8 @@ class SyncService:
                     .isoformat()
                     .replace("+00:00", "Z"),
                     offline_allowance=allowance.amount,
+                    pin_verifier=card.offline_verifier or "",
+                    pin_salt=card.offline_salt or "",
                     card_status=card.status,
                     entry_version=get_member_cache_entry_version(
                         self.session, member.id, device_id

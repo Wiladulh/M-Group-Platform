@@ -276,3 +276,57 @@ bool CashierApi::refreshMemberCache(mgroup::MemberCache& cache) {
   cache = refreshed;
   return true;
 }
+
+bool CashierApi::topup(const String& uid, const String& memberPin, int64_t amount,
+                       uint32_t operatorNo, const String& operatorPin,
+                       const String& txnUuid, int64_t timestamp,
+                       String& memberName, int64_t& balanceBefore,
+                       int64_t& balanceAfter, String& errorCode) {
+  if (!secureTransport()) {
+    errorCode = "HTTPS_REQUIRED_FOR_OPERATOR_PIN";
+    return false;
+  }
+  if (uid.length() == 0 || memberPin.length() != 4 || operatorPin.length() != 6 ||
+      amount <= 0 || operatorNo == 0 || txnUuid.length() == 0 || txnUuid.length() > 64) {
+    errorCode = "VALIDATION_ERROR";
+    return false;
+  }
+
+  JsonDocument document;
+  document["txn_uuid"] = txnUuid;
+  document["uid"] = uid;
+  document["amount"] = amount;
+  document["operator_no"] = operatorNo;
+  document["operator_pin"] = operatorPin;
+  document["pin"] = memberPin;
+  document["ts"] = timestamp;
+  String body;
+  serializeJson(document, body);
+
+  int statusCode = 0;
+  String responseBody;
+  if (!request("POST", "/api/v1/topups", body, statusCode, responseBody)) {
+    errorCode = "SERVER_UNREACHABLE";
+    return false;
+  }
+  JsonDocument result;
+  if (deserializeJson(result, responseBody)) {
+    errorCode = "INVALID_RESPONSE";
+    return false;
+  }
+  if (statusCode != 200) {
+    errorCode = result["error"]["code"] | "HTTP_ERROR";
+    return false;
+  }
+  if (!result["full_name"].is<const char*>() ||
+      !result["balance_before"].is<int64_t>() ||
+      !result["balance_after"].is<int64_t>() ||
+      result["status"] != "COMPLETED") {
+    errorCode = "INVALID_RESPONSE";
+    return false;
+  }
+  memberName = result["full_name"].as<String>();
+  balanceBefore = result["balance_before"].as<int64_t>();
+  balanceAfter = result["balance_after"].as<int64_t>();
+  return true;
+}

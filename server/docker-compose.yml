@@ -5,8 +5,11 @@ services:
     image: mgroup-server:1.3.0
     env_file: .env
     environment:
-      # Store the SQLite database on the mounted volume, not inside the image.
+      # Production guard: the server refuses to start while ADMIN_PASSWORD or PIN_PEPPER is a default.
+      APP_ENV: production
+      # Store the SQLite database and product images on the mounted volume, not inside the image.
       DATABASE_URL: sqlite:////app/server/data/mgroup.db
+      MEDIA_DIR: /app/server/data/media
     ports:
       - "8000:8000"
     volumes:

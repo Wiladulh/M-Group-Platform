@@ -368,3 +368,8 @@
 ## Konfigurasi dan sesi (P18-a)
 - Semua pembacaan secret memakai `get_settings()`. Perubahan env setelah startup hanya berlaku setelah cache dibersihkan. Di produksi env tidak berubah saat server berjalan, jadi ini tidak menjadi masalah.
 - Migrasi 0002–0007 tetap dibiarkan. Merapikannya berarti mengubah riwayat yang mungkin sudah dijalankan di database lain.
+
+## Guard produksi dan media (P18-b)
+- `APP_ENV=development` adalah default, supaya pengembangan lokal dan tes tidak berubah. Deployment nyata wajib mengatur `APP_ENV=production`, dan compose sudah mengaturnya.
+- Guard hanya memeriksa dua secret placeholder. `DATA_KEY` sudah divalidasi panjang dan format-nya sejak awal, sehingga placeholder-nya gagal lebih dulu.
+- Pemeriksaan kekuatan password admin tidak dilakukan. Guard hanya mencegah nilai default.

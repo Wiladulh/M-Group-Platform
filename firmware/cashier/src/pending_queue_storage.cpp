@@ -163,6 +163,12 @@ bool PendingQueueStorage::begin(mgroup::PendingQueue& queue) {
   }
 
   if (selected == nullptr) {
+    // Do not silently initialize an empty queue when persisted data exists but
+    // neither redundant snapshot can be validated.
+    if (LittleFS.exists(kSlotA) || LittleFS.exists(kSlotB)) {
+      Serial.println("Both persistent queue snapshots are invalid; refusing to overwrite");
+      return false;
+    }
     generation_ = 0;
     corruptRecords_ = 0;
     return true;

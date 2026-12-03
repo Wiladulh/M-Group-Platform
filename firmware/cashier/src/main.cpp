@@ -107,7 +107,7 @@ String newTransactionUuid() {
 }
 
 bool validAmount(const String& amount) {
-  if (amount.isEmpty() || amount.length() > 8) return false;
+  if (amount.length() == 0 || amount.length() > 8) return false;
   for (size_t i = 0; i < amount.length(); ++i) {
     if (amount[i] < '0' || amount[i] > '9') return false;
   }
@@ -256,7 +256,7 @@ void handleKey(char key) {
         pinBuffer += key;
         show("Masukkan PIN", String("****").substring(0, pinBuffer.length()));
       } else if (key == '*') {
-        if (!pinBuffer.isEmpty()) pinBuffer.remove(pinBuffer.length() - 1);
+        if (!pinBuffer.length() == 0) pinBuffer.remove(pinBuffer.length() - 1);
         show("Masukkan PIN", String("****").substring(0, pinBuffer.length()));
       } else if (key == '#' && screen == Screen::Pin) {
         submitPayment();
@@ -336,7 +336,7 @@ void setup() {
   preferences.putUInt("boot_count", bootCounter);
 
   setupHardware();
-  if (baseUrl.isEmpty() || deviceId.isEmpty() || deviceToken.isEmpty() || WiFi.SSID().isEmpty()) {
+  if (baseUrl.length() == 0 || deviceId.length() == 0 || deviceToken.length() == 0 || WiFi.SSID().length() == 0) {
     startProvisioning();
   } else {
     WiFi.mode(WIFI_STA);

@@ -255,3 +255,11 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Saat pembayaran online berhasil, entry cache diperbarui dengan saldo baru (spec 10.1).
 - Tes host: 39 cek lulus, termasuk jendela 15 detik, status yang dikonfirmasi server, kunci PIN lokal, dan kartu nonaktif. Dijalankan juga dengan AddressSanitizer dan UBSan tanpa error.
 - Belum ada: adaptor HTTP ke server sungguhan, layar, NFC, keypad, dan PBKDF2 di ESP32. Tes terhadap server lokal adalah langkah berikutnya.
+
+## P18-a — Koreksi review Gemini (konfigurasi dan kontrak sesi)
+
+- `binding.py`, `security/pins.py`, dan `security/encryption.py` memakai `get_settings()` yang di-cache, bukan `Settings()` yang membaca env setiap pemanggilan.
+- Cache dibersihkan di `conftest.py` sebelum dan sesudah setiap tes (autouse). Tes keamanan membersihkan cache setelah setiap perubahan env lewat helper `_setenv`. Kode produksi tidak berubah untuk keperluan tes.
+- Kontrak sesi `PaymentService` didokumentasikan: sesi tanpa penulisan yang belum di-flush, dan layanan mengelola commit-nya sendiri. Perilaku tidak berubah.
+- Tidak dikerjakan: merapikan migrasi 0002–0007. Migrasi yang sudah ada tidak diubah.
+- Diuji: suite penuh lulus, coverage 90,53%, lint bersih.

@@ -93,7 +93,17 @@ def _payment_response(txn: Transaction, member: Member) -> PaymentResponse:
 
 
 class PaymentService:
-    """Compose card validation, PIN policy, ledger debit, and audit writes."""
+    """Compose card validation, PIN policy, ledger debit, and audit writes.
+
+    Session contract (callers must follow this):
+    - The caller passes a Session that has no pending, unflushed writes. Both public methods
+      end the session's read transaction with rollback() before opening their own
+      session.begin() block. A rollback() here would discard the caller's uncommitted changes.
+    - The methods commit their own writes. The caller must not wrap them in an outer
+      transaction that expects to commit or roll back the same changes.
+    - The current callers are the device and vending routers. Each gets a fresh request-scoped
+      session from get_session(), which satisfies this contract.
+    """
 
     def __init__(self, session: Session) -> None:
         self.session = session

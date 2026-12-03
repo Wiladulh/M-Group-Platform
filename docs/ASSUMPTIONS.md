@@ -364,3 +364,7 @@
 - Respons `NOT_FOUND` dari `GET /transactions/{txn_uuid}` dianggap bukti bahwa server belum memproses transaksi. Karena itu alur offline boleh dicoba. Kalau syarat offline tidak terpenuhi, layar menampilkan "Tidak diproses", bukan "STATUS TIDAK PASTI".
 - Kegagalan PIN offline dihitung di entry cache. Pada percobaan PIN yang benar, hitungan direset. Kunci dicek sebelum PIN dibaca, sehingga kartu terkunci tidak memberi sinyal apa pun tentang PIN.
 - Pengiriman ulang tidak memakai jeda antar percobaan. Ini sengaja, supaya batas 15 detik ditentukan oleh waktu balasan HTTP. Jeda bisa ditambahkan di adaptor bila perlu.
+
+## Konfigurasi dan sesi (P18-a)
+- Semua pembacaan secret memakai `get_settings()`. Perubahan env setelah startup hanya berlaku setelah cache dibersihkan. Di produksi env tidak berubah saat server berjalan, jadi ini tidak menjadi masalah.
+- Migrasi 0002–0007 tetap dibiarkan. Merapikannya berarti mengubah riwayat yang mungkin sudah dijalankan di database lain.

@@ -3,7 +3,7 @@
 from argon2 import PasswordHasher, Type
 from argon2.exceptions import InvalidHashError, VerificationError
 
-from app.config import Settings
+from app.config import get_settings
 
 _PIN_HASHER = PasswordHasher(type=Type.ID)
 WEAK_PINS = {
@@ -25,7 +25,7 @@ WEAK_PINS = {
 
 def _pin_pepper() -> str:
     """Load the configured pepper without caching environment values."""
-    return Settings().pin_pepper.get_secret_value()
+    return get_settings().pin_pepper.get_secret_value()
 
 
 def hash_pin(pin: str) -> str:

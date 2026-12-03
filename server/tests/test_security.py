@@ -41,9 +41,17 @@ from app.security.session_token import (
 from cryptography.fernet import InvalidToken
 
 
+def _setenv(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    # get_settings() is cached, so clear it after every env change in these tests.
+    from app.config import get_settings
+
+    monkeypatch.setenv(name, value)
+    get_settings.cache_clear()
+
+
 def _set_data_key(monkeypatch: pytest.MonkeyPatch, raw: bytes) -> str:
     encoded = base64.urlsafe_b64encode(raw).decode("ascii")
-    monkeypatch.setenv("DATA_KEY", encoded)
+    _setenv(monkeypatch, "DATA_KEY", encoded)
     return encoded
 
 
@@ -87,19 +95,19 @@ def test_password_policy_accepts_valid_password() -> None:
 
 
 def test_pin_hash_verify_roundtrip(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PIN_PEPPER", "test-pepper-with-enough-randomness")
+    _setenv(monkeypatch, "PIN_PEPPER", "test-pepper-with-enough-randomness")
     hashed = hash_pin("7391")
     assert hashed.startswith("$argon2id$")
     assert verify_pin("7391", hashed)
 
 
 def test_pin_wrong_value_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PIN_PEPPER", "test-pepper-with-enough-randomness")
+    _setenv(monkeypatch, "PIN_PEPPER", "test-pepper-with-enough-randomness")
     assert not verify_pin("7392", hash_pin("7391"))
 
 
 def test_pin_malformed_hash_fails_safely(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PIN_PEPPER", "test-pepper-with-enough-randomness")
+    _setenv(monkeypatch, "PIN_PEPPER", "test-pepper-with-enough-randomness")
     assert not verify_pin("7391", "not-an-argon2-hash")
 
 
@@ -241,7 +249,7 @@ def test_conftest_per_session_key_is_not_zero() -> None:
 
 
 def test_load_fernet_key_rejects_non_base64(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DATA_KEY", "not base64!")
+    _setenv(monkeypatch, "DATA_KEY", "not base64!")
     with pytest.raises(ValueError, match="base64"):
         _load_fernet_key()
 
@@ -249,7 +257,7 @@ def test_load_fernet_key_rejects_non_base64(monkeypatch: pytest.MonkeyPatch) -> 
 def test_load_fernet_key_rejects_wrong_decoded_length(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("DATA_KEY", base64.urlsafe_b64encode(b"short").decode("ascii"))
+    _setenv(monkeypatch, "DATA_KEY", base64.urlsafe_b64encode(b"short").decode("ascii"))
     with pytest.raises(ValueError, match="32 byte"):
         _load_fernet_key()
 

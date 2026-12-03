@@ -519,6 +519,20 @@ def test_sync_requires_device_auth(client):
     assert response.status_code == 401
 
 
+def test_member_cache_full_snapshot_excludes_inactive_cards(sync_db):
+    _, factory, device_id, _member_id, card_id = sync_db
+    device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+    with factory() as session:
+        SyncService(session).process_batch(device, _batch(txn_uuid="cache-inactive-seed"))
+    with factory.begin() as session:
+        session.get(Card, card_id).status = "INACTIVE"
+    from app.routers.sync import get_member_cache
+
+    with factory() as session:
+        response = get_member_cache(since=0, device=device, session=session)
+        assert response.entries == []
+
+
 def test_get_member_cache_since_version(sync_db):
     _, factory, device_id, _member_id, _ = sync_db
     device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
@@ -529,6 +543,8 @@ def test_get_member_cache_since_version(sync_db):
     with factory() as session:
         initial = get_member_cache(since=0, device=device, session=session)
         assert initial.entries
+        assert initial.entries[0].pin_verifier == ""
+        assert initial.entries[0].pin_salt == ""
         current = initial.cache_version
     with factory() as session:
         unchanged = get_member_cache(since=current, device=device, session=session)

@@ -1,7 +1,6 @@
 #include "mgroup_member_cache.h"
 
 #include <algorithm>
-#include <limits>
 
 namespace mgroup {
 
@@ -48,13 +47,12 @@ void MemberCache::invalidate(const std::vector<std::string>& uids, bool all) {
 bool MemberCache::recordPinFailure(const std::string& uid) {
   CacheEntry* entry = findMutable(uid);
   if (entry == nullptr) return false;
-  if (entry->localFailCount < std::numeric_limits<uint32_t>::max()) ++entry->localFailCount;
-  if (entry->pendingPinFailEvents < UINT32_MAX) ++entry->pendingPinFailEvents;
+  entry->localFailCount += 1;
   return entry->localFailCount >= kLocalPinLimit;
 }
 
 void MemberCache::recordPinSuccess(const std::string& uid) {
-  if (CacheEntry* entry = findMutable(uid)) entry->localFailCount = entry->serverFailCount;
+  if (CacheEntry* entry = findMutable(uid)) entry->localFailCount = 0;
 }
 
 bool MemberCache::isPinLocked(const std::string& uid) const {

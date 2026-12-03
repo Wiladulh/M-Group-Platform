@@ -16,6 +16,7 @@
 #include "mgroup_member_cache.h"
 #include "mgroup_pending_queue.h"
 #include "mgroup_util.h"
+#include "pending_queue_storage.h"
 
 namespace {
 constexpr uint32_t kQueueCapacity = 500;
@@ -26,6 +27,7 @@ Preferences preferences;
 CashierApi api;
 mgroup::MemberCache memberCache;
 mgroup::PendingQueue pendingQueue(kQueueCapacity);
+PendingQueueStorage pendingQueueStorage;
 mgroup::OfflineSettings offlineSettings;
 uint32_t bootCounter = 0;
 uint32_t transactionSequence = 0;
@@ -343,6 +345,13 @@ void setup() {
   preferences.putUInt("boot_count", bootCounter);
 
   setupHardware();
+  if (!pendingQueueStorage.begin(pendingQueue)) {
+    Serial.println("Persistent queue unavailable; offline payments must remain disabled");
+  } else {
+    Serial.printf("Persistent queue recovered: %u records, %u corrupt\\n",
+                  static_cast<unsigned>(pendingQueue.size()),
+                  static_cast<unsigned>(pendingQueueStorage.corruptRecords()));
+  }
   if (baseUrl.length() == 0 || deviceId.length() == 0 || deviceToken.length() == 0 || WiFi.SSID().length() == 0) {
     startProvisioning();
   } else {

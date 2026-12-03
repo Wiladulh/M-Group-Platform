@@ -166,6 +166,14 @@ bool PendingQueueStorage::begin(mgroup::PendingQueue& queue) {
   }
   generation_ = selected->generation;
   corruptRecords_ = queue.load(selected->lines);
+  if (corruptRecords_ != 0) {
+    // A partial financial queue must never be treated as recovered. Keep the
+    // on-disk snapshots untouched and discard the partial in-memory view.
+    queue.load({});
+    Serial.printf("Persistent queue contains %u invalid records; refusing recovery\\n",
+                  static_cast<unsigned>(corruptRecords_));
+    return false;
+  }
   return true;
 }
 

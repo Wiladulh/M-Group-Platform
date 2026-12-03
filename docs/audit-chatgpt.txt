@@ -1,0 +1,492 @@
+AUDIT KODE — M-GROUP-PLATFORM
+================================
+
+Repository : https://github.com/Wiladulh/M-Group-Platform
+Branch     : main
+Commit yang diperiksa: 3da8b9095dcc0aaf50fe84b39a4dd3eed763603c
+Tanggal pemeriksaan: 2026-12-03
+Pemeriksa  : ChatGPT (audit statis berbasis file repository)
+
+CATATAN PENTING
+---------------
+Dokumen ini mencatat temuan dari pemeriksaan kode sumber pada commit di atas.
+Ini bukan bukti bahwa semua skenario telah direproduksi di server/perangkat
+fisik. Temuan diberi tingkat keyakinan dan setiap perbaikan harus disertai
+regression test. Jangan menganggap cuplikan di bawah sebagai patch siap-tempel
+tanpa menyesuaikannya dengan model, kontrak API, versi SQLAlchemy, dan test
+yang sudah ada.
+
+Nama file yang diminta ditulis sebagai docs/audit-chatgpt.txt. Ejaan
+"audit-chatgpt.txy" pada instruksi dianggap salah ketik.
+
+RINGKASAN
+---------
+Temuan utama:
+1. Duplikasi txn_uuid dalam satu batch sync dapat menimpa hasil item lain.
+2. Endpoint member-cache dapat mengirim kartu berstatus nonaktif/terganti.
+3. REST member-cache tidak mengirim tombstone untuk UID yang keluar dari
+   daftar cache; perangkat offline berpotensi mempertahankan allowance lama.
+4. Validasi status kartu/member pada pembayaran online tidak dilakukan ulang
+   secara lengkap di dalam transaksi debit.
+5. Pemulihan pending queue firmware tidak menerapkan batas kapasitas,
+   validasi field, dan pemeriksaan UUID duplikat seperti enqueue().
+6. Vending tidak mereservasi stok untuk transaksi PENDING_DISPENSE sehingga
+   beberapa pembayaran dapat lolos pada stok terakhir.
+
+Prioritas implementasi:
+P0: Temuan 1, 2, 3, 4 (integritas transaksi dan otorisasi).
+P1: Temuan 5, 6 (ketahanan antrean dan konsistensi stok).
+
+TEMUAN 1 — UUID DUPLIKAT DALAM SATU BATCH SYNC
+----------------------------------------------
+Prioritas: P0 — tinggi
+Keyakinan: Tinggi; jalur kode terlihat langsung.
+File:
+- server/app/schemas/sync.py
+- server/app/services/sync.py
+
+Bukti:
+SyncBatch.items hanya membatasi panjang maksimal 50. Tidak ada validator
+yang memastikan txn_uuid unik di dalam batch.
+
+Di SyncService.process_batch(), hasil item disimpan ke:
+    results_by_uuid[item.txn_uuid] = (result, member_id)
+
+Jika dua item di batch memakai txn_uuid sama, hasil item pertama tertimpa
+hasil item kedua. Kemudian ordered_results mengambil hasil dictionary untuk
+setiap item, sehingga dua posisi dapat menerima hasil item terakhir. Sementara
+itu _process_item() sudah dapat memproses dan mencatat transaksi pertama.
+
+Dampak:
+- Jumlah ACCEPTED/REJECTED dapat tidak menggambarkan hasil pemrosesan tiap
+  item yang sebenarnya.
+- Respons per-item dapat salah.
+- Perangkat dapat menghapus atau mempertahankan antrean berdasarkan status
+  yang tidak cocok dengan transaksi yang diproses.
+- Jika payload berbeda memakai UUID sama, konflik idempotensi menjadi sulit
+  dipetakan ke posisi item yang benar.
+
+Perbaikan yang disarankan:
+Validasi batch sebelum membuka transaksi database. Tolak seluruh batch jika
+ada txn_uuid duplikat. Jangan menggunakan UUID sebagai indeks hasil untuk
+menyusun respons; gunakan list berurutan.
+
+Patch arah (server/app/schemas/sync.py):
+    from pydantic import model_validator
+
+    class SyncBatch(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        batch_uuid: str = Field(min_length=1, max_length=36)
+        items: list[SyncItem] = Field(max_length=50)
+
+        @model_validator(mode="after")
+        def txn_uuids_must_be_unique(self):
+            ids = [item.txn_uuid for item in self.items]
+            if len(ids) != len(set(ids)):
+                raise ValueError("txn_uuid duplikat dalam satu batch")
+            return self
+
+Patch arah (server/app/services/sync.py):
+    results_in_input_order = []
+    affected_members = set()
+
+    for item in sorted(batch.items, key=lambda entry: entry.offline_ts):
+        result, member_id = self._process_item(device, item)
+        results_in_input_order.append((item.txn_uuid, result, member_id))
+        if member_id is not None:
+            affected_members.add(member_id)
+        self.session.flush()
+
+    # Bentuk response dengan memetakan hasil ke identitas item asli secara
+    # eksplisit atau simpan indeks input saat sorting. Jangan menimpa hasil
+    # hanya berdasarkan txn_uuid.
+
+Catatan implementasi:
+Sorting berdasarkan offline_ts tetap diperlukan sesuai spesifikasi. Simpan
+indeks asli sebelum sorting agar response tetap mengikuti urutan input.
+Validator mencegah UUID kembar, tetapi list berindeks tetap lebih aman.
+
+Regression tests:
+- Batch berisi dua item UUID sama dan payload identik -> HTTP 422; tidak ada
+  ledger row, shortfall, atau perubahan saldo.
+- Batch berisi dua item UUID sama dengan payload berbeda -> HTTP 422; tidak
+  ada efek database.
+- Batch normal dengan offline_ts tidak berurutan -> diproses kronologis,
+  response tetap mengikuti urutan input.
+- Pastikan total, accepted, rejected sama dengan jumlah hasil item.
+
+TEMUAN 2 — ENDPOINT MEMBER-CACHE DAPAT MENGIRIM KARTU NONAKTIF
+----------------------------------------------------------------
+Prioritas: P0 — tinggi
+Keyakinan: Tinggi; query tidak memfilter status kartu.
+File:
+- server/app/routers/sync.py
+- server/app/services/sync.py (fungsi _cache_delta)
+
+Bukti:
+Query pada get_member_cache() melakukan JOIN Card berdasarkan member_id
+tetapi tidak memiliki filter Card.status == "ACTIVE". Fungsi _cache_delta()
+pada SyncService memiliki pola JOIN serupa tanpa filter status.
+
+Dengan demikian, kartu REPLACED, INACTIVE, atau LOCKED milik member terpilih
+dapat ikut masuk hasil cache. Pemilihan member di allowance.py memang
+menggunakan kartu ACTIVE, tetapi itu tidak menjamin query cache hanya
+mengambil kartu ACTIVE.
+
+Dampak:
+- UID kartu lama dapat dikirim kembali ke perangkat.
+- Beberapa kartu dari satu member dapat menghasilkan beberapa entri cache.
+- Ukuran cache aktual dapat melebihi jumlah member yang dimaksud.
+- Status kartu yang dikirim mungkin nonaktif, tetapi perangkat/firmware
+  penerima harus benar-benar menolak status tersebut; jangan mengandalkan
+  perilaku itu tanpa kontrak dan tes.
+
+Perbaikan yang disarankan:
+Tambahkan filter Card.status == "ACTIVE" pada kedua query. Pastikan hanya
+satu kartu aktif per member sesuai partial unique index dan aturan domain.
+
+Patch arah (kedua query):
+    .where(
+        OfflineAllowance.device_id == device.id,
+        Member.id.in_(member_ids),
+        Member.status == "ACTIVE",
+        Card.status == "ACTIVE",
+    )
+
+Pada SyncService._cache_delta(), device_id adalah parameter integer dan
+filter yang setara perlu diterapkan di query tersebut.
+
+Regression tests:
+- Member punya kartu ACTIVE dan REPLACED -> hanya UID ACTIVE dikirim.
+- Member punya kartu LOCKED -> tidak dikirim sebagai kartu aktif.
+- Member SUSPENDED -> tidak dikirim.
+- Ganti kartu, lalu minta full cache dan delta -> UID lama tidak muncul.
+- Jumlah entri tidak lebih dari jumlah member cache yang dipilih.
+
+TEMUAN 3 — TIDAK ADA INVALIDASI/TOMBSTONE REST UNTUK MEMBER YANG KELUAR
+DARI TOP-100 CACHE
+-----------------------------------------------------------------------
+Prioritas: P0 — kritis untuk mode offline
+Keyakinan: Tinggi untuk kekurangan pada REST incremental cache; dampak akhir
+bergantung pada implementasi firmware dan jalur WebSocket.
+File:
+- server/app/routers/sync.py
+- server/app/services/allowance.py
+- server/app/services/cache_version.py
+- firmware-common (penerima cache perlu diaudit bersamaan)
+
+Bukti:
+compute_cached_members_for_device() hanya mengembalikan daftar member
+terpilih (maksimal 100). AllowanceService.apply_allowances() mengatur
+allowance lama menjadi nol ketika member tidak lagi eligible untuk suatu
+device, lalu menaikkan versi cache.
+
+Namun GET /member-cache hanya mengambil member yang saat ini masuk hasil
+compute_cached_members_for_device(). Ia tidak mengirim tombstone/operasi
+DELETE bagi UID yang sebelumnya pernah dikirim tetapi sekarang sudah keluar
+dari daftar cache.
+
+Perangkat yang online mungkin menerima CacheUpdateEvent melalui WebSocket.
+Akan tetapi perangkat yang sedang offline tidak menerima event itu. Ketika
+perangkat kembali melakukan permintaan incremental dengan versi lama,
+endpoint REST tetap hanya mengembalikan entri member yang sekarang terpilih.
+Tidak ada bukti dari endpoint ini bahwa UID lama diperintahkan untuk dihapus.
+
+Dampak:
+Perangkat offline dapat mempertahankan snapshot balance/allowance lama
+untuk UID yang sudah tidak lagi eligible. Ini berisiko memberi otorisasi
+offline berdasarkan data usang. Risiko paling tinggi jika allowance lama
+belum habis digunakan.
+
+Perbaikan yang disarankan:
+Gunakan protokol cache delta yang mendukung operasi eksplisit:
+- UPSERT: buat/perbarui entri UID.
+- DELETE: hapus UID dari cache lokal.
+- INVALIDATE_ALL: hapus seluruh cache dan lakukan full refresh.
+Simpan riwayat perubahan cache per device atau gunakan versioned tombstone
+yang bertahan cukup lama agar device yang lama offline tetap dapat menerima
+penghapusan. Jika versi terlalu tua untuk replay, paksa full cache reset.
+
+Patch arah kontrak schema:
+    class CacheEntryDelta(BaseModel):
+        operation: Literal["UPSERT", "DELETE"]
+        uid: str
+        entry_version: int
+        # field balance/allowance boleh nullable untuk DELETE
+
+Untuk event keluar dari cache:
+    {"operation": "DELETE", "uid": "04A1B2C3",
+     "entry_version": 1234}
+
+Firmware harus:
+- Menyimpan versi cache yang telah diterapkan secara persisten.
+- Menerapkan DELETE secara idempotent.
+- Tidak menaikkan versi cache sebelum semua perubahan batch berhasil disimpan.
+- Jika menerima versi yang tidak berurutan atau gap yang tidak dapat dipulihkan,
+  menghapus cache dan meminta full snapshot.
+- Memastikan cache lama tidak dipakai setelah INVALIDATE_ALL.
+
+Alternatif lebih sederhana:
+Jika belum ingin membuat event log per UID, server dapat mengembalikan flag
+full_refresh_required ketika perangkat tertinggal dari retention window.
+Perangkat lalu menghapus cache lokal sebelum mengunduh snapshot penuh.
+
+Regression tests:
+- Member masuk top-100 lalu keluar top-100 -> response delta memuat DELETE.
+- Perangkat offline selama beberapa perubahan -> setelah online, cache lokal
+  sama persis dengan snapshot server.
+- Revoke kartu ketika perangkat offline -> setelah sync, UID tidak dapat
+  dipakai offline.
+- Perubahan allowance menjadi nol benar-benar diterapkan di firmware.
+
+TEMUAN 4 — STATUS KARTU/MEMBER TIDAK DIVALIDASI ULANG DI DALAM TRANSAKSI
+PEMBAYARAN
+-------------------------------------------------------------------------
+Prioritas: P0 — tinggi
+Keyakinan: Tinggi untuk pemeriksaan ulang yang hilang pada jalur yang dibaca.
+File:
+- server/app/services/payment.py
+- server/app/services/vending.py
+
+Bukti pembayaran Cashier:
+Payment service memanggil _load_card_member() dan _check_pin() sebelum
+transaksi debit. Setelah session.rollback(), transaksi baru dibuka.
+Di dalam transaksi baru, kode mengambil current_card dan current_member
+serta memeriksa bahwa keduanya tidak None. Kode yang diperiksa tidak
+memastikan kembali current_card.status == "ACTIVE" dan
+current_member.status == "ACTIVE" sebelum debit.
+
+Bukti vending:
+VendingService.process_payment() melakukan pemeriksaan kartu/PIN sebelum
+transaksi. Di dalam transaksi baru, kode mengambil current_card dan hanya
+memeriksa None; pemeriksaan status kartu dan status member tidak dilakukan
+ulang di blok debit.
+
+Dampak:
+Ada celah waktu antara validasi awal dan debit. Jika status kartu/member
+berubah setelah validasi awal tetapi sebelum transaksi debit, pembayaran
+dapat melanjutkan menggunakan status yang sudah tidak berlaku. Ini adalah
+race condition; untuk mereproduksi secara pasti perlu tes concurrency.
+
+Perbaikan yang disarankan:
+- Di dalam transaksi debit, validasi ulang status member dan kartu.
+- Gunakan SELECT ... FOR UPDATE bila database produksi mendukung row locking.
+  SQLite tidak memberikan semantik row-level FOR UPDATE yang sama; desain
+  concurrency harus diuji pada database target.
+- Pastikan pengecekan dan debit berada pada transaksi yang sama.
+- Tangani kondisi status berubah dengan error domain yang konsisten.
+
+Patch arah (payment.py, di dalam with session.begin()):
+    current_card = session.get(Card, card_id)
+    current_member = session.get(Member, member_id)
+    if current_card is None or current_member is None:
+        raise DomainError(code="CARD_UNKNOWN", status_code=422)
+    if current_card.status != "ACTIVE":
+        raise DomainError(code="CARD_INACTIVE", status_code=422)
+    if current_member.status != "ACTIVE":
+        raise DomainError(code="MEMBER_SUSPENDED", status_code=422)
+
+Vending:
+Terapkan validasi status yang sama. Pastikan model Member diimpor dan
+current_member diambil di transaksi vending. Jangan hanya memeriksa
+keberadaan Card.
+
+Catatan:
+Pemeriksaan status ulang mengurangi race window, tetapi tidak sepenuhnya
+menjamin serialisasi jika perubahan status tidak menggunakan mekanisme
+locking/conditional update yang konsisten. Jalur admin untuk suspend member
+dan menonaktifkan kartu perlu memakai aturan transaksi yang kompatibel.
+
+Regression tests:
+- Kartu dinonaktifkan setelah validasi PIN tetapi sebelum debit -> transaksi
+  ditolak dan saldo tidak berubah.
+- Member disuspend pada window yang sama -> transaksi ditolak.
+- Dua pembayaran bersamaan dengan saldo terbatas -> saldo tidak negatif dan
+  ledger konsisten.
+- Jalankan concurrency tests pada database target produksi, bukan hanya
+  SQLite in-memory.
+
+TEMUAN 5 — PEMULIHAN PENDING QUEUE FIRMWARE TIDAK SETARA DENGAN ENQUEUE
+-------------------------------------------------------------------------
+Prioritas: P1 — sedang
+Keyakinan: Tinggi; implementasi load() terlihat langsung.
+File:
+- firmware-common/src/mgroup_pending_queue.cpp
+- firmware-common/include/mgroup_pending_queue.h (periksa maxLength_ dan
+  kontrak konstruktor)
+
+Bukti:
+PendingQueue::enqueue() memeriksa:
+- items_.size() >= maxLength_
+- hasForbidden(txn)
+- UUID sudah ada
+
+Sebaliknya PendingQueue::load() hanya memanggil decodePendingLine(). Jika
+decode sukses, item langsung di-push_back(). Tidak ada pemeriksaan:
+- batas maxLength_;
+- UUID duplikat;
+- hasForbidden();
+- rentang nilai price, offlineTs, slotNo, atau field wajib lainnya.
+
+decodePendingLine() memeriksa format field dan CRC, tetapi parseInt() saat ini
+tidak memeriksa overflow sebelum perkalian/penambahan. Konversi slot ke
+int32_t juga dapat overflow. CRC hanya mendeteksi kerusakan tidak sengaja;
+CRC bukan autentikasi atau validasi domain.
+
+Dampak:
+- File antrean yang terlalu panjang dapat membuat antrean melampaui batas.
+- UUID duplikat dapat dimuat meskipun enqueue menolaknya.
+- Nilai numerik ekstrem dapat overflow saat parsing.
+- Data yang lolos CRC tetapi tidak valid secara semantik dapat masuk antrean.
+
+Perbaikan yang disarankan:
+Buat satu fungsi validasi PendingTxn yang digunakan oleh enqueue() dan load().
+Gunakan parsing numerik dengan pemeriksaan batas sebelum operasi aritmetika.
+Batasi jumlah item yang dimuat dan tolak duplikat. Laporkan jumlah baris
+rusak, duplikat, invalid, dan overflow secara terpisah bila diperlukan.
+
+Patch arah:
+    bool validPendingTxn(const PendingTxn& txn) {
+      if (txn.txnUuid.empty() || txn.uid.empty()) return false;
+      if (txn.price <= 0 || txn.offlineTs < 0) return false;
+      if (txn.slotNo < 0 || txn.slotNo > MAX_SLOT_COUNT) return false;
+      if (hasForbidden(txn)) return false;
+      return true;
+    }
+
+    bool PendingQueue::enqueue(const PendingTxn& txn) {
+      if (items_.size() >= maxLength_) return false;
+      if (!validPendingTxn(txn)) return false;
+      for (const auto& item : items_) {
+        if (item.txnUuid == txn.txnUuid) return false;
+      }
+      items_.push_back(txn);
+      return true;
+    }
+
+Untuk load(), jangan memanggil enqueue() secara buta jika ingin menghitung
+kategori error; tetapi gunakan validPendingTxn(), cek UUID yang sudah dimuat,
+dan berhenti/menolak ketika maxLength_ tercapai.
+
+Perbaiki parseInt() dengan batas:
+- sebelum value = value * 10 + digit, pastikan value <=
+  (INT64_MAX - digit) / 10;
+- tangani tanda minus dan INT64_MIN secara eksplisit;
+- validasi slot sebelum cast ke int32_t.
+
+Regression tests native:
+- Load lebih banyak dari maxLength_ -> jumlah item tidak pernah melewati batas.
+- Dua baris dengan UUID sama -> hanya satu diterima.
+- Field berisi separator/newline -> ditolak.
+- price negatif/nol, offlineTs negatif, slot di luar rentang -> ditolak.
+- Angka melebihi INT64_MAX / INT64_MIN -> ditolak tanpa undefined behavior.
+- CRC salah -> ditolak.
+- Serialize lalu load -> hasil identik untuk antrean valid.
+
+TEMUAN 6 — STOK VENDING TIDAK DIRENASERVASI UNTUK PENDING_DISPENSE
+--------------------------------------------------------------------
+Prioritas: P1 — sedang/tinggi
+Keyakinan: Tinggi untuk tidak adanya reservasi pada jalur yang diperiksa;
+dampak membutuhkan transaksi bersamaan.
+File:
+- server/app/services/vending.py
+- model VendingSlot dan migration terkait
+
+Bukti:
+_slot_and_product() memeriksa slot.stock > 0 sebelum transaksi pembayaran.
+process_payment() kemudian membuat transaksi berstatus PENDING_DISPENSE.
+Komentar kode menyebut stok dikurangi hanya ketika dispense berhasil.
+Tidak terlihat adanya penghitung/reservasi stok untuk transaksi pending.
+
+Jika stok slot = 1 dan dua permintaan berbeda berjalan bersamaan, keduanya
+dapat membaca stok 1 sebelum salah satu hasil dispense mengurangi stok.
+Keduanya dapat membuat transaksi PENDING_DISPENSE. Saat hasil dispense
+berhasil diterima, kode mengurangi stok dengan max(0, stock - 1), sehingga
+stok tidak negatif tetapi jumlah transaksi yang dibayar dapat melampaui stok.
+
+Dampak:
+- Dua pelanggan dapat membayar produk terakhir.
+- Unit dapat menerima instruksi dispense ketika stok fisik tidak cukup.
+- Stok database dapat menjadi nol, tetapi dua transaksi telah dibayar.
+- Penanganan stok underflow hanya mencegah angka negatif; tidak memulihkan
+  ketidaksesuaian barang dan pembayaran.
+
+Perbaikan yang disarankan:
+Gunakan reserved_stock atau pending_count per slot. Saat pembayaran diterima,
+dalam transaksi atomik pastikan:
+    stock - reserved_stock > 0
+lalu increment reserved_stock. Ketika dispense sukses, decrement stock dan
+reserved_stock dalam transaksi yang sama. Ketika dispense gagal, hanya
+decrement reserved_stock dan lakukan refund sesuai aturan ledger.
+
+Alternatif:
+Gunakan satu kolom available_stock yang dikurangi secara atomik saat
+pembayaran dibuat, kemudian kembalikan saat dispense gagal. Pilihan ini
+mengubah semantik "stok berkurang saat dispense sukses" dalam spesifikasi,
+jadi perlu persetujuan perubahan spesifikasi sebelum implementasi.
+
+Patch SQLAlchemy arah (skema reservasi):
+    UPDATE vending_slots
+       SET reserved_stock = reserved_stock + 1
+     WHERE id = :slot_id
+       AND stock - reserved_stock > 0
+
+Pastikan rowcount == 1. Untuk keberhasilan dispense:
+    UPDATE vending_slots
+       SET stock = stock - 1,
+           reserved_stock = reserved_stock - 1
+     WHERE id = :slot_id
+       AND reserved_stock > 0
+       AND stock > 0
+
+Untuk kegagalan:
+    UPDATE vending_slots
+       SET reserved_stock = reserved_stock - 1
+     WHERE id = :slot_id
+       AND reserved_stock > 0
+Lakukan refund dan transisi status transaksi pada transaksi database yang
+sama; tambahkan idempotency pada dispense_result agar pengiriman ulang hasil
+tidak menggandakan pengurangan stok/refund.
+
+Regression tests:
+- Stok 1, dua pembayaran bersamaan -> hanya satu PENDING_DISPENSE diterima.
+- Dispense sukses -> stock turun satu, reserved_stock turun satu.
+- Dispense gagal -> stock tetap, reserved_stock turun satu, refund tepat satu.
+- Hasil dispense dikirim berulang -> stok/refund tidak berubah kedua kali.
+- Restart server saat transaksi pending -> reservasi dapat direkonsiliasi.
+
+HAL YANG WAJIB DIVERIFIKASI SEBELUM MERGE
+-----------------------------------------
+1. Baca ulang spesifikasi m-group-platform-spec.md terutama bagian 5, 10.1,
+   10.4, 10.5, dan 9.4. Perubahan cache dan stok harus konsisten dengan SSoT.
+2. Periksa implementasi firmware penerima cache dan WebSocket. Temuan 3
+   terutama perlu diuji lintas server-firmware.
+3. Periksa migration dan constraint database untuk reservasi stok.
+4. Jalankan test suite penuh, Ruff, type checks jika tersedia, dan native
+   firmware tests.
+5. Gunakan CI GitHub sebagai gate. Jangan menyatakan selesai hanya karena
+   satu workflow build berhasil; periksa seluruh workflow yang relevan.
+6. Tambahkan concurrency tests pada database yang sama dengan target produksi.
+7. Jalankan verify-ledger setelah skenario pembayaran, refund, sync, dan
+   adjustment.
+8. Pastikan tidak ada saldo member negatif dan:
+   member.balance == SUM(CREDIT) - SUM(DEBIT)
+   sesuai definisi ledger di spesifikasi.
+9. Pastikan transaksi idempotent: retry request tidak membuat debit/refund
+   kedua.
+10. Jangan mengubah file lain atau melakukan refactor luas saat memperbaiki
+    temuan ini. Satu kelompok perubahan per PR/commit akan memudahkan audit.
+
+BATASAN AUDIT INI
+-----------------
+- Pemeriksaan dilakukan pada file sumber yang diambil dari branch main dan
+  commit yang tercantum di atas.
+- Tidak menjalankan server, database produksi, ESP32 fisik, atau simulasi
+  concurrency pada sesi audit ini.
+- Tidak mengaudit setiap baris dari seluruh repository secara formal.
+- Temuan 3 perlu verifikasi end-to-end firmware dan WebSocket sebelum
+  menetapkan dampak aktual pada perangkat.
+- Cuplikan patch merupakan arah implementasi, bukan patch yang sudah diuji.
+- Tidak ada perubahan kode aplikasi dilakukan sebagai bagian dari audit ini.
+
+Akhir dokumen.

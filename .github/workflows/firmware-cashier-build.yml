@@ -1,0 +1,24 @@
+name: Cashier Firmware Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-cashier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio
+      - name: Run existing Cashier native tests
+        run: make -C firmware-cashier/test/native test
+      - name: Run shared firmware native tests
+        run: make -C firmware-common/test/native test
+      - name: Build Cashier firmware
+        run: pio run -d firmware/cashier -e cashier

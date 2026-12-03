@@ -70,7 +70,9 @@ PendingQueueStorage::Snapshot PendingQueueStorage::readSnapshot(const char* path
     }
     lines.emplace_back(line.c_str());
   }
-  const bool exact = lines.size() == count && !file.available();
+  String footer = readLine(file);
+  const bool exact = lines.size() == count && footer.length() == 12 &&
+                     footer.startsWith("CRC:") && !file.available();
   file.close();
   if (!exact) return snapshot;
 
@@ -79,17 +81,6 @@ PendingQueueStorage::Snapshot PendingQueueStorage::readSnapshot(const char* path
     payload += line;
     payload.push_back('\n');
   }
-  // A separate CRC file footer protects the complete snapshot body.
-  File crcFile = LittleFS.open(path, "r");
-  if (!crcFile) return snapshot;
-  constexpr size_t kFooterSize = 13;
-  if (size < kFooterSize || !crcFile.seek(size - kFooterSize)) {
-    crcFile.close();
-    return snapshot;
-  }
-  String footer = crcFile.readString();
-  crcFile.close();
-  if (footer.length() != kFooterSize || !footer.startsWith("CRC:") || !footer.endsWith("\n")) return snapshot;
   const String expected = footer.substring(4, 12);
   if (expected.length() != 8 || expected != String(mgroup::toHex8(mgroup::crc32(payload)).c_str())) {
     return snapshot;

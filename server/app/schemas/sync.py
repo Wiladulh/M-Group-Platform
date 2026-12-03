@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class SyncItem(BaseModel):
@@ -31,6 +31,13 @@ class SyncBatch(BaseModel):
     batch_uuid: str = Field(min_length=1, max_length=36)
     items: list[SyncItem] = Field(max_length=50)
 
+    @model_validator(mode="after")
+    def reject_duplicate_transaction_ids(self):
+        transaction_ids = [item.txn_uuid for item in self.items]
+        if len(transaction_ids) != len(set(transaction_ids)):
+            raise ValueError("txn_uuid must be unique within a sync batch")
+        return self
+
 
 class SyncItemResult(BaseModel):
     txn_uuid: str
@@ -47,6 +54,9 @@ class CacheEntryDelta(BaseModel):
     balance_snapshot: int
     snapshot_ts: str
     offline_allowance: int
+    pin_verifier: str = ""
+    pin_salt: str = ""
+    local_fail_count: int = 0
     card_status: str
     entry_version: int
 

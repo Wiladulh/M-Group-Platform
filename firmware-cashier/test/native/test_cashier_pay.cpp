@@ -104,13 +104,16 @@ struct Fixture {
   OfflineSettings settings;
   Fixture() { settings.lastSuccessfulSync = clock.epoch - 60; }  // synced one minute ago
   bool pinIsRight = true;
+  bool persistOk = true;
+  int persistCalls = 0;
   CashierPay::PinVerifier verifier() {
     return [this](const std::string&, const std::string& pin) {
       return pinIsRight && pin == "4821";
     };
   }
   CashierPay make() {
-    return CashierPay(link, clock, cache, queue, settings, verifier(), "CSH-001", 7);
+    return CashierPay(link, clock, cache, queue, settings, verifier(), "CSH-001", 7,
+                      [this](const PendingQueue&) { ++persistCalls; return persistOk; });
   }
 };
 
@@ -193,9 +196,24 @@ static void testUnknownStatusOfflineAllowedQueuesPayment() {
   PayResult r = pay.pay(request("UID1", 3000));
   CHECK(r.outcome == PayResult::Outcome::OfflineCompleted);
   CHECK(f.queue.size() == 1);
+  CHECK(f.persistCalls == 1);
   // Guard the index: reading items()[0] on an empty queue is undefined behaviour.
   CHECK(f.queue.size() >= 1 && f.queue.items()[0].txnUuid == "CSH-001-7-1-a1b2c3d4");
   CHECK(r.balanceAfter == 7000);
+}
+
+static void testOfflinePaymentRequiresDurablePersistence() {
+  Fixture f;
+  f.cache.upsert(member("UID1", 10000, 5000));
+  f.link.postReplies = {ServerReply{}, ServerReply{}, ServerReply{}};
+  f.link.statusReplies = {notFound()};
+  f.persistOk = false;
+  CashierPay pay = f.make();
+  PayResult r = pay.pay(request("UID1", 3000));
+  CHECK(r.outcome == PayResult::Outcome::StatusUnknown);
+  CHECK(r.message == "PENYIMPANAN GAGAL, transaksi belum dikonfirmasi");
+  CHECK(f.queue.size() == 1);
+  CHECK(f.persistCalls == 1);
 }
 
 static void testNotFoundOfflineRejectedWhenOverMax() {

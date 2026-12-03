@@ -14,6 +14,8 @@ struct CacheEntry {
   int64_t balanceSnapshot = 0;
   int64_t snapshotTs = 0;
   int64_t offlineAllowance = 0;
+  std::string pinVerifier;
+  std::string pinSalt;
   bool cardActive = false;
   uint32_t localFailCount = 0;
   uint64_t entryVersion = 0;
@@ -40,6 +42,7 @@ class MemberCache {
   bool isPinLocked(const std::string& uid) const;
 
   size_t size() const { return entries_.size(); }
+  const std::vector<CacheEntry>& entries() const { return entries_; }
   uint64_t cacheVersion() const { return cacheVersion_; }
   void setCacheVersion(uint64_t version) { cacheVersion_ = version; }
   void clear();

@@ -1,4 +1,6 @@
 #include <Arduino.h>
+#include <algorithm>
+#include <vector>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <Keypad.h>
@@ -17,6 +19,8 @@
 #include "mgroup_pending_queue.h"
 #include "mgroup_util.h"
 #include "pending_queue_storage.h"
+#include "member_cache_storage.h"
+#include "offline_pin_verifier.h"
 
 namespace {
 constexpr uint32_t kQueueCapacity = 500;
@@ -28,6 +32,9 @@ CashierApi api;
 mgroup::MemberCache memberCache;
 mgroup::PendingQueue pendingQueue(kQueueCapacity);
 PendingQueueStorage pendingQueueStorage;
+MemberCacheStorage memberCacheStorage;
+bool pendingQueueStorageReady = false;
+bool memberCacheStorageReady = false;
 mgroup::OfflineSettings offlineSettings;
 uint32_t bootCounter = 0;
 uint32_t transactionSequence = 0;
@@ -64,6 +71,8 @@ enum class Screen : uint8_t { Home, Amount, WaitingCard, Pin, Result, BalanceCar
 Screen screen = Screen::Home;
 uint32_t screenStarted = 0;
 uint32_t lastRfidPollMs = 0;
+uint32_t lastQueueSyncMs = 0;
+uint32_t lastCacheRefreshMs = 0;
 
 void show(const String& first, const String& second = "") {
   display.clearDisplay();
@@ -146,13 +155,6 @@ void submitPayment() {
     show("Masukkan PIN", "----");
     return;
   }
-  if (WiFi.status() != WL_CONNECTED) {
-    show("SERVER OFFLINE", "Pembayaran ditahan");
-    delay(1600);
-    showHome();
-    return;
-  }
-
   const int64_t timestamp = deviceClock.epochSeconds();
   if (timestamp == 0) {
     show("Jam belum sinkron", "Coba lagi");
@@ -171,11 +173,19 @@ void submitPayment() {
   offlineSettings.enabled = false;
   mgroup::CashierPay payment(api, deviceClock, memberCache, pendingQueue,
                              offlineSettings,
-                             [](const std::string&, const std::string&) { return false; },
-                             deviceId.c_str(), bootCounter);
+                             [](const std::string& uid, const std::string& pin) {
+                               const mgroup::CacheEntry* entry = memberCache.find(uid);
+                               return entry != nullptr && verifyOfflinePin(pin, *entry);
+                             },
+                             deviceId.c_str(), bootCounter,
+                             [](const mgroup::PendingQueue&) {
+                               return pendingQueueStorageReady &&
+                                      pendingQueueStorage.save(pendingQueue);
+                             });
   show("Memproses bayar", "Mohon tunggu");
   const mgroup::PayResult result = payment.pay(input);
   pinBuffer = "";
+  if (memberCacheStorageReady) memberCacheStorage.save(memberCache);
 
   if (result.outcome == mgroup::PayResult::Outcome::Completed) {
     show("PEMBAYARAN BERHASIL", "Sisa Rp " + String(result.balanceAfter));
@@ -186,6 +196,63 @@ void submitPayment() {
   }
   screen = Screen::Result;
   screenStarted = millis();
+}
+
+String newSyncBatchUuid() {
+  char value[33];
+  snprintf(value, sizeof(value), "%08lx%08lx%08lx%08lx",
+           static_cast<unsigned long>(esp_random()),
+           static_cast<unsigned long>(esp_random()),
+           static_cast<unsigned long>(esp_random()),
+           static_cast<unsigned long>(esp_random()));
+  return String(value);
+}
+
+void refreshServerState(bool force) {
+  if (WiFi.status() != WL_CONNECTED || !memberCacheStorageReady) return;
+  if (!force && millis() - lastCacheRefreshMs < 300000) return;
+  lastCacheRefreshMs = millis();
+
+  mgroup::OfflineSettings remoteSettings;
+  if (api.getOfflineSettings(remoteSettings)) {
+    offlineSettings.enabled = false;  // Offline debit stays gated until PIN-failure reconciliation is implemented.
+    offlineSettings.txnMax = remoteSettings.txnMax;
+    offlineSettings.maxWindowSeconds = remoteSettings.maxWindowSeconds;
+    preferences.putBool("offline_enabled", offlineSettings.enabled);
+    preferences.putUInt("offline_txn_max", static_cast<uint32_t>(offlineSettings.txnMax));
+    preferences.putUInt("offline_window_s", static_cast<uint32_t>(offlineSettings.maxWindowSeconds));
+  }
+
+  if (api.refreshMemberCache(memberCache) && memberCacheStorage.save(memberCache)) {
+    const int64_t syncedAt = deviceClock.epochSeconds();
+    if (syncedAt > 0) {
+      offlineSettings.lastSuccessfulSync = syncedAt;
+      preferences.putUInt("last_sync", static_cast<uint32_t>(syncedAt));
+    }
+  }
+}
+
+void syncPendingQueue() {
+  if (!pendingQueueStorageReady || WiFi.status() != WL_CONNECTED ||
+      pendingQueue.size() == 0 || millis() - lastQueueSyncMs < 10000) return;
+  lastQueueSyncMs = millis();
+
+  const auto& queued = pendingQueue.items();
+  const size_t count = std::min<size_t>(queued.size(), 50);
+  std::vector<mgroup::PendingTxn> batch(queued.begin(), queued.begin() + count);
+  std::vector<std::string> acknowledged;
+  if (!api.syncPending(batch, newSyncBatchUuid(), acknowledged) || acknowledged.empty()) return;
+
+  const std::vector<std::string> previous = pendingQueue.serialize();
+  for (const auto& txnUuid : acknowledged) pendingQueue.ack(txnUuid);
+  if (!pendingQueueStorage.save(pendingQueue)) {
+    // Restore the in-memory view. The previous on-disk snapshot remains the
+    // source of truth and the server will safely deduplicate a retry.
+    pendingQueue.load(previous);
+    Serial.println("Queue ack not committed; retaining pending transactions");
+    return;
+  }
+  refreshServerState(true);
 }
 
 void beginBalanceCheck() {
@@ -280,7 +347,7 @@ void startProvisioning() {
   const uint32_t setupCode = esp_random() % 90000000UL + 10000000UL;
   const String setupPassword = String(setupCode);
   show("Setup Wi-Fi", setupPassword);
-  Serial.printf("Setup AP password: %s\\n", setupPassword.c_str());
+  Serial.printf("Setup AP password: %s\n", setupPassword.c_str());
   WiFiManagerParameter serverField("server", "Server URL", baseUrl.c_str(), 160);
   WiFiManagerParameter idField("device_id", "Device ID dari server", deviceId.c_str(), 32);
   WiFiManagerParameter tokenField("device_token", "Device Token", "", 96);
@@ -345,12 +412,19 @@ void setup() {
   preferences.putUInt("boot_count", bootCounter);
 
   setupHardware();
-  if (!pendingQueueStorage.begin(pendingQueue)) {
+  pendingQueueStorageReady = pendingQueueStorage.begin(pendingQueue);
+  if (!pendingQueueStorageReady) {
     Serial.println("Persistent queue unavailable; offline payments must remain disabled");
   } else {
-    Serial.printf("Persistent queue recovered: %u records, %u corrupt\\n",
+    Serial.printf("Persistent queue recovered: %u records, %u corrupt\n",
                   static_cast<unsigned>(pendingQueue.size()),
                   static_cast<unsigned>(pendingQueueStorage.corruptRecords()));
+  }
+  if (pendingQueueStorageReady) {
+    memberCacheStorageReady = memberCacheStorage.begin(memberCache);
+    if (!memberCacheStorageReady) {
+      Serial.println("Encrypted member cache unavailable; offline payments disabled");
+    }
   }
   if (baseUrl.length() == 0 || deviceId.length() == 0 || deviceToken.length() == 0 || WiFi.SSID().length() == 0) {
     startProvisioning();
@@ -362,12 +436,22 @@ void setup() {
   }
 
   configTime(7 * 3600, 0, "pool.ntp.org", "time.google.com");
+  const uint32_t ntpStarted = millis();
+  while (deviceClock.epochSeconds() == 0 && millis() - ntpStarted < 10000) delay(250);
   api.begin(baseUrl, deviceId, deviceToken, caCertificate);
+  offlineSettings.enabled = false;
+  offlineSettings.txnMax = preferences.getUInt("offline_txn_max", 30000);
+  offlineSettings.maxWindowSeconds = preferences.getUInt("offline_window_s", 86400);
+  offlineSettings.lastSuccessfulSync = preferences.getUInt("last_sync", 0);
+  if (WiFi.status() == WL_CONNECTED) refreshServerState(true);
+  offlineSettings.enabled = offlineSettings.enabled && memberCacheStorageReady;
   showHome();
 }
 
 void loop() {
   handleKey(keypad.getKey());
+  syncPendingQueue();
+  refreshServerState(false);
 
   if ((screen == Screen::WaitingCard || screen == Screen::BalanceCard ||
        screen == Screen::Pin || screen == Screen::BalancePin) &&

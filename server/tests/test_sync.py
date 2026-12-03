@@ -501,9 +501,36 @@ def test_batch_size_limit():
         SyncBatch(batch_uuid="too-many", items=items)
 
 
+def test_sync_batch_rejects_duplicate_transaction_ids():
+    from pydantic import ValidationError
+
+    item = SyncItem(
+        txn_uuid="duplicate-in-batch",
+        uid="A1B2C3D4",
+        price=100,
+        offline_ts=1,
+    )
+    with pytest.raises(ValidationError, match="txn_uuid must be unique"):
+        SyncBatch(batch_uuid="duplicate-batch", items=[item, item])
+
+
 def test_sync_requires_device_auth(client):
     response = client.get("/api/v1/device/member-cache?since=0")
     assert response.status_code == 401
+
+
+def test_member_cache_full_snapshot_excludes_inactive_cards(sync_db):
+    _, factory, device_id, _member_id, card_id = sync_db
+    device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+    with factory() as session:
+        SyncService(session).process_batch(device, _batch(txn_uuid="cache-inactive-seed"))
+    with factory.begin() as session:
+        session.get(Card, card_id).status = "INACTIVE"
+    from app.routers.sync import get_member_cache
+
+    with factory() as session:
+        response = get_member_cache(since=0, device=device, session=session)
+        assert response.entries == []
 
 
 def test_get_member_cache_since_version(sync_db):
@@ -516,6 +543,8 @@ def test_get_member_cache_since_version(sync_db):
     with factory() as session:
         initial = get_member_cache(since=0, device=device, session=session)
         assert initial.entries
+        assert initial.entries[0].pin_verifier == ""
+        assert initial.entries[0].pin_salt == ""
         current = initial.cache_version
     with factory() as session:
         unchanged = get_member_cache(since=current, device=device, session=session)

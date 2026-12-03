@@ -14,6 +14,10 @@ class CashierApi final : public mgroup::ServerLink {
   mgroup::ServerReply getTransaction(const std::string& txnUuid) override;
   bool balanceCheck(const String& uid, const String& pin, int64_t timestamp,
                     String& memberName, int64_t& balance, String& errorCode);
+  bool syncPending(const std::vector<mgroup::PendingTxn>& items, const String& batchUuid,
+                   std::vector<std::string>& acknowledgedTxnUuids);
+  bool refreshMemberCache(mgroup::MemberCache& cache);
+  bool getOfflineSettings(mgroup::OfflineSettings& settings);
 
  private:
   String baseUrl_;

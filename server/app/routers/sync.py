@@ -49,7 +49,7 @@ def get_member_cache(
                 "details": {"since": since, "cache_version": current},
             },
         )
-    if since == current:
+    if since == current and since != 0:
         return MemberCacheResponse(cache_version=current, entries=[])
 
     member_ids = compute_cached_members_for_device(session, device.id, limit=100)
@@ -62,13 +62,15 @@ def get_member_cache(
         .where(
             OfflineAllowance.device_id == device.id,
             Member.id.in_(member_ids),
+            Member.status == "ACTIVE",
+            Card.status == "ACTIVE",
         )
         .order_by(Member.member_code, Card.uid)
     ).all()
     entries = []
     for allowance, member, card in rows:
         entry_version = get_member_cache_entry_version(session, member.id, device.id)
-        if entry_version <= since:
+        if since != 0 and entry_version <= since:
             continue
         entries.append(
             {
@@ -78,6 +80,9 @@ def get_member_cache(
                 "balance_snapshot": member.balance,
                 "snapshot_ts": allowance.computed_at.isoformat().replace("+00:00", "Z"),
                 "offline_allowance": allowance.amount,
+                "pin_verifier": card.offline_verifier or "",
+                "pin_salt": card.offline_salt or "",
+                "local_fail_count": card.pin_fail_count,
                 "card_status": card.status,
                 "entry_version": entry_version,
             }

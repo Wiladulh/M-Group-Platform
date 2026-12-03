@@ -6,7 +6,7 @@ namespace mgroup {
 
 CashierPay::CashierPay(ServerLink& link, Clock& clock, MemberCache& cache, PendingQueue& queue,
                        const OfflineSettings& settings, PinVerifier verifyPin,
-                       std::string deviceId, uint32_t bootCounter)
+                       std::string deviceId, uint32_t bootCounter, QueuePersist persistQueue)
     : link_(link),
       clock_(clock),
       cache_(cache),
@@ -14,7 +14,8 @@ CashierPay::CashierPay(ServerLink& link, Clock& clock, MemberCache& cache, Pendi
       settings_(settings),
       verifyPin_(std::move(verifyPin)),
       deviceId_(std::move(deviceId)),
-      bootCounter_(bootCounter) {}
+      bootCounter_(bootCounter),
+      persistQueue_(std::move(persistQueue)) {}
 
 PayResult CashierPay::pay(const PayInput& input) {
   PayResult result;
@@ -87,6 +88,18 @@ PayResult CashierPay::offlinePath(const PayInput& input, bool serverSaysNotProce
   PayResult result;
   result.txnUuid = input.txnUuid;
 
+  if (!settings_.enabled) {
+    result.code = "OFFLINE_DISABLED";
+    if (serverSaysNotProcessed) {
+      result.outcome = PayResult::Outcome::OfflineRejected;
+      result.message = "Mode offline dinonaktifkan";
+    } else {
+      result.outcome = PayResult::Outcome::StatusUnknown;
+      result.message = "STATUS TIDAK PASTI, hubungi admin";
+    }
+    return result;
+  }
+
   const CacheEntry* entry = cache_.find(input.uid);
   OfflineContext ctx;
   ctx.offlineEnabled = settings_.enabled;
@@ -120,6 +133,13 @@ PayResult CashierPay::offlinePath(const PayInput& input, bool serverSaysNotProce
     if (!queue_.enqueue(txn)) {
       result.outcome = PayResult::Outcome::StatusUnknown;
       result.message = "STATUS TIDAK PASTI, hubungi admin";
+      return result;
+    }
+    // The cashier may report offline success only after the complete queue
+    // snapshot has been committed and verified by its storage adapter.
+    if (!persistQueue_ || !persistQueue_(queue_)) {
+      result.outcome = PayResult::Outcome::StatusUnknown;
+      result.message = "PENYIMPANAN GAGAL, transaksi belum dikonfirmasi";
       return result;
     }
     result.outcome = PayResult::Outcome::OfflineCompleted;

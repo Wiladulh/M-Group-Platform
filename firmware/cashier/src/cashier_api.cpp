@@ -1,7 +1,10 @@
 #include "cashier_api.h"
 
 #include <ArduinoJson.h>
+#include <algorithm>
 #include <cstring>
+#include <ctime>
+#include <utility>
 
 void CashierApi::begin(const String& baseUrl, const String& deviceId,
                        const String& deviceToken, const String& caCertificate) {
@@ -140,5 +143,136 @@ bool CashierApi::balanceCheck(const String& uid, const String& pin, int64_t time
 
   memberName = result["full_name"].as<String>();
   balance = result["balance"].as<int64_t>();
+  return true;
+}
+
+bool CashierApi::syncPending(const std::vector<mgroup::PendingTxn>& items,
+                             const String& batchUuid,
+                             std::vector<std::string>& acknowledgedTxnUuids) {
+  acknowledgedTxnUuids.clear();
+  if (items.empty() || items.size() > 50 || batchUuid.length() == 0 ||
+      batchUuid.length() > 36) return false;
+
+  JsonDocument requestDoc;
+  requestDoc["batch_uuid"] = batchUuid;
+  JsonArray requestItems = requestDoc["items"].to<JsonArray>();
+  for (const auto& txn : items) {
+    // This endpoint adapter is for manual Cashier payments. Vending records
+    // require the product/slot mapping contract and must not be misencoded.
+    if (txn.slotNo != 0 || !txn.productId.empty()) return false;
+    JsonObject item = requestItems.add<JsonObject>();
+    item["txn_uuid"] = txn.txnUuid;
+    item["uid"] = txn.uid;
+    item["slot_no"] = nullptr;
+    item["product_id"] = nullptr;
+    item["manual_amount"] = txn.price;
+    item["price"] = txn.price;
+    item["offline_ts"] = txn.offlineTs;
+    item["dispense_result"] = nullptr;
+    item["pin_fail_events"] = 0;
+  }
+
+  String body;
+  serializeJson(requestDoc, body);
+  int statusCode = 0;
+  String responseBody;
+  if (!request("POST", "/api/v1/device/sync", body, statusCode, responseBody) ||
+      statusCode != 200) return false;
+
+  JsonDocument responseDoc;
+  if (deserializeJson(responseDoc, responseBody) ||
+      !responseDoc["batch_uuid"].is<const char*>() ||
+      responseDoc["batch_uuid"].as<String>() != batchUuid ||
+      !responseDoc["results"].is<JsonArray>()) return false;
+
+  JsonArray results = responseDoc["results"].as<JsonArray>();
+  std::vector<std::pair<std::string, size_t>> resultCounts;
+  resultCounts.reserve(items.size());
+  for (const auto& txn : items) resultCounts.emplace_back(txn.txnUuid, 0);
+
+  for (JsonVariant result : results) {
+    if (!result["txn_uuid"].is<const char*>() || !result["status"].is<const char*>()) continue;
+    const String status = result["status"].as<String>();
+    if (status != "ACCEPTED" && status != "DUPLICATE") continue;
+    const std::string txnUuid = result["txn_uuid"].as<std::string>();
+    for (auto& count : resultCounts) {
+      if (count.first == txnUuid) ++count.second;
+    }
+  }
+
+  for (const auto& count : resultCounts) {
+    if (count.second == 1) acknowledgedTxnUuids.push_back(count.first);
+  }
+  return true;
+}
+
+bool CashierApi::getOfflineSettings(mgroup::OfflineSettings& settings) {
+  int statusCode = 0;
+  String responseBody;
+  if (!request("GET", "/api/v1/device/config", "", statusCode, responseBody) ||
+      statusCode != 200) return false;
+  JsonDocument document;
+  if (deserializeJson(document, responseBody) ||
+      !document["offline_enabled"].is<bool>() ||
+      !document["offline_txn_max"].is<int64_t>() ||
+      !document["offline_max_window_h"].is<int>()) return false;
+  const int64_t transactionMax = document["offline_txn_max"].as<int64_t>();
+  const int windowHours = document["offline_max_window_h"].as<int>();
+  if (transactionMax <= 0 || windowHours <= 0 || windowHours > 168) return false;
+  settings.enabled = document["offline_enabled"].as<bool>();
+  settings.txnMax = transactionMax;
+  settings.maxWindowSeconds = static_cast<int64_t>(windowHours) * 3600;
+  return true;
+}
+
+bool CashierApi::refreshMemberCache(mgroup::MemberCache& cache) {
+  int statusCode = 0;
+  String responseBody;
+  if (!request("GET", "/api/v1/device/member-cache?since=0", "", statusCode, responseBody) ||
+      statusCode != 200) return false;
+
+  JsonDocument document;
+  if (deserializeJson(document, responseBody) ||
+      !document["cache_version"].is<uint64_t>() ||
+      !document["entries"].is<JsonArray>()) return false;
+  JsonArrayConst entries = document["entries"].as<JsonArrayConst>();
+  if (entries.size() > mgroup::MemberCache::kCapacity) return false;
+
+  mgroup::MemberCache refreshed;
+  const time_t now = time(nullptr);
+  for (JsonVariantConst value : entries) {
+    if (!value["uid"].is<const char*>() ||
+        !value["member_code"].is<const char*>() ||
+        !value["name"].is<const char*>() ||
+        !value["balance_snapshot"].is<int64_t>() ||
+        !value["offline_allowance"].is<int64_t>() ||
+        !value["pin_verifier"].is<const char*>() ||
+        !value["pin_salt"].is<const char*>() ||
+        !value["local_fail_count"].is<uint32_t>() ||
+        !value["entry_version"].is<uint64_t>() ||
+        !value["card_status"].is<const char*>()) return false;
+
+    const String cardStatus = value["card_status"].as<String>();
+    if (cardStatus != "ACTIVE") continue;
+    mgroup::CacheEntry entry;
+    entry.uid = value["uid"].as<std::string>();
+    entry.memberCode = value["member_code"].as<std::string>();
+    entry.name = value["name"].as<std::string>();
+    entry.balanceSnapshot = value["balance_snapshot"].as<int64_t>();
+    entry.offlineAllowance = value["offline_allowance"].as<int64_t>();
+    entry.pinVerifier = value["pin_verifier"].as<std::string>();
+    entry.pinSalt = value["pin_salt"].as<std::string>();
+    entry.localFailCount = value["local_fail_count"].as<uint32_t>();
+    entry.entryVersion = value["entry_version"].as<uint64_t>();
+    entry.cardActive = true;
+    entry.snapshotTs = now >= 1700000000 ? static_cast<int64_t>(now) : 0;
+    if (entry.uid.empty() || entry.uid.size() > 32 ||
+        entry.balanceSnapshot < 0 || entry.offlineAllowance < 0 ||
+        entry.pinVerifier.size() != 64 || entry.pinSalt.size() != 32 ||
+        entry.localFailCount >= mgroup::MemberCache::kLocalPinLimit ||
+        !refreshed.upsert(entry)) return false;
+  }
+  refreshed.setCacheVersion(document["cache_version"].as<uint64_t>());
+  cache = refreshed;
   return true;
 }

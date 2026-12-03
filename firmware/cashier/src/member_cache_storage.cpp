@@ -98,7 +98,7 @@ bool MemberCacheStorage::encrypt(const std::string& plaintext,
   if (result == 0) {
     result = mbedtls_gcm_crypt_and_tag(
         &context, MBEDTLS_GCM_ENCRYPT, plaintext.size(), nonce, kNonceSize,
-        output.data(), 4,
+        output.data(), kHeaderSize,
         reinterpret_cast<const uint8_t*>(plaintext.data()),
         output.data() + kHeaderSize,
         kTagSize, output.data() + kHeaderSize + plaintext.size());
@@ -124,7 +124,7 @@ bool MemberCacheStorage::decrypt(const std::vector<uint8_t>& input,
   int result = setKey;
   if (result == 0) {
     result = mbedtls_gcm_auth_decrypt(
-        &context, length, nonce, kNonceSize, input.data(), 4,
+        &context, length, nonce, kNonceSize, input.data(), kHeaderSize,
         tag, kTagSize, ciphertext, output.data());
   }
   mbedtls_gcm_free(&context);
@@ -144,7 +144,8 @@ bool MemberCacheStorage::loadFile(const char* path, mgroup::MemberCache& cache) 
   std::string plaintext;
   if (!decrypt(bytes, plaintext)) return false;
   JsonDocument document;
-  if (deserializeJson(document, plaintext) || !document["entries"].is<JsonArray>()) return false;
+  if (deserializeJson(document, plaintext) || !document["entries"].is<JsonArray>() ||
+      !document["cache_version"].is<uint64_t>()) return false;
   JsonArrayConst entries = document["entries"].as<JsonArrayConst>();
   if (entries.size() > mgroup::MemberCache::kCapacity) return false;
 
@@ -184,7 +185,7 @@ bool MemberCacheStorage::loadFile(const char* path, mgroup::MemberCache& cache) 
       return false;
     }
   }
-  cache.setCacheVersion(document["cache_version"] | 0ULL);
+  cache.setCacheVersion(document["cache_version"].as<uint64_t>());
   return true;
 }
 

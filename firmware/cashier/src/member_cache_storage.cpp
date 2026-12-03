@@ -4,6 +4,10 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <utility>
+
+#include <Arduino.h>
+#include <LittleFS.h>
 
 #include <ArduinoJson.h>
 #include <Preferences.h>
@@ -94,7 +98,7 @@ bool MemberCacheStorage::encrypt(const std::string& plaintext,
   if (result == 0) {
     result = mbedtls_gcm_crypt_and_tag(
         &context, MBEDTLS_GCM_ENCRYPT, plaintext.size(), nonce, kNonceSize,
-        output.data(), 4, nullptr,
+        output.data(), 4,
         reinterpret_cast<const uint8_t*>(plaintext.data()),
         output.data() + kHeaderSize,
         kTagSize, output.data() + kHeaderSize + plaintext.size());

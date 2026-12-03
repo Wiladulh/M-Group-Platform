@@ -72,6 +72,7 @@ Screen screen = Screen::Home;
 uint32_t screenStarted = 0;
 uint32_t lastRfidPollMs = 0;
 uint32_t lastQueueSyncMs = 0;
+uint32_t lastCacheRefreshMs = 0;
 
 void show(const String& first, const String& second = "") {
   display.clearDisplay();
@@ -154,13 +155,6 @@ void submitPayment() {
     show("Masukkan PIN", "----");
     return;
   }
-  if (WiFi.status() != WL_CONNECTED) {
-    show("SERVER OFFLINE", "Pembayaran ditahan");
-    delay(1600);
-    showHome();
-    return;
-  }
-
   const int64_t timestamp = deviceClock.epochSeconds();
   if (timestamp == 0) {
     show("Jam belum sinkron", "Coba lagi");
@@ -176,7 +170,7 @@ void submitPayment() {
   input.amount = amountBuffer.toInt();
   input.ts = timestamp;
 
-  offlineSettings.enabled = false;
+  offlineSettings.enabled = offlineSettings.enabled && memberCacheStorageReady;
   mgroup::CashierPay payment(api, deviceClock, memberCache, pendingQueue,
                              offlineSettings,
                              [](const std::string& uid, const std::string& pin) {
@@ -193,6 +187,7 @@ void submitPayment() {
   pinBuffer = "";
 
   if (result.outcome == mgroup::PayResult::Outcome::Completed) {
+    if (memberCacheStorageReady) memberCacheStorage.save(memberCache);
     show("PEMBAYARAN BERHASIL", "Sisa Rp " + String(result.balanceAfter));
   } else if (result.outcome == mgroup::PayResult::Outcome::Declined) {
     show("DITOLAK: " + String(result.code.c_str()), "Periksa kartu/PIN");
@@ -213,6 +208,30 @@ String newSyncBatchUuid() {
   return String(value);
 }
 
+void refreshServerState(bool force) {
+  if (WiFi.status() != WL_CONNECTED || !memberCacheStorageReady) return;
+  if (!force && millis() - lastCacheRefreshMs < 300000) return;
+  lastCacheRefreshMs = millis();
+
+  mgroup::OfflineSettings remoteSettings;
+  if (api.getOfflineSettings(remoteSettings)) {
+    offlineSettings.enabled = remoteSettings.enabled;
+    offlineSettings.txnMax = remoteSettings.txnMax;
+    offlineSettings.maxWindowSeconds = remoteSettings.maxWindowSeconds;
+    preferences.putBool("offline_enabled", offlineSettings.enabled);
+    preferences.putUInt("offline_txn_max", static_cast<uint32_t>(offlineSettings.txnMax));
+    preferences.putUInt("offline_window_s", static_cast<uint32_t>(offlineSettings.maxWindowSeconds));
+  }
+
+  if (api.refreshMemberCache(memberCache) && memberCacheStorage.save(memberCache)) {
+    const int64_t syncedAt = deviceClock.epochSeconds();
+    if (syncedAt > 0) {
+      offlineSettings.lastSuccessfulSync = syncedAt;
+      preferences.putUInt("last_sync", static_cast<uint32_t>(syncedAt));
+    }
+  }
+}
+
 void syncPendingQueue() {
   if (!pendingQueueStorageReady || WiFi.status() != WL_CONNECTED ||
       pendingQueue.size() == 0 || millis() - lastQueueSyncMs < 10000) return;
@@ -231,7 +250,9 @@ void syncPendingQueue() {
     // source of truth and the server will safely deduplicate a retry.
     pendingQueue.load(previous);
     Serial.println("Queue ack not committed; retaining pending transactions");
+    return;
   }
+  refreshServerState(true);
 }
 
 void beginBalanceCheck() {
@@ -416,12 +437,19 @@ void setup() {
 
   configTime(7 * 3600, 0, "pool.ntp.org", "time.google.com");
   api.begin(baseUrl, deviceId, deviceToken, caCertificate);
+  offlineSettings.enabled = preferences.getBool("offline_enabled", false) && memberCacheStorageReady;
+  offlineSettings.txnMax = preferences.getUInt("offline_txn_max", 30000);
+  offlineSettings.maxWindowSeconds = preferences.getUInt("offline_window_s", 86400);
+  offlineSettings.lastSuccessfulSync = preferences.getUInt("last_sync", 0);
+  if (WiFi.status() == WL_CONNECTED) refreshServerState(true);
+  offlineSettings.enabled = offlineSettings.enabled && memberCacheStorageReady;
   showHome();
 }
 
 void loop() {
   handleKey(keypad.getKey());
   syncPendingQueue();
+  refreshServerState(false);
 
   if ((screen == Screen::WaitingCard || screen == Screen::BalanceCard ||
        screen == Screen::Pin || screen == Screen::BalancePin) &&

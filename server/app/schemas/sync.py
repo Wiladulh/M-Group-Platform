@@ -56,6 +56,7 @@ class CacheEntryDelta(BaseModel):
     offline_allowance: int
     pin_verifier: str = ""
     pin_salt: str = ""
+    local_fail_count: int = 0
     card_status: str
     entry_version: int
 

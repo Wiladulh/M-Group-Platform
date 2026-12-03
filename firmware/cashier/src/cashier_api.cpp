@@ -1,6 +1,7 @@
 #include "cashier_api.h"
 
 #include <ArduinoJson.h>
+#include <algorithm>
 #include <cstring>
 
 void CashierApi::begin(const String& baseUrl, const String& deviceId,
@@ -140,5 +141,65 @@ bool CashierApi::balanceCheck(const String& uid, const String& pin, int64_t time
 
   memberName = result["full_name"].as<String>();
   balance = result["balance"].as<int64_t>();
+  return true;
+}
+
+bool CashierApi::syncPending(const std::vector<mgroup::PendingTxn>& items,
+                             const String& batchUuid,
+                             std::vector<std::string>& acknowledgedTxnUuids) {
+  acknowledgedTxnUuids.clear();
+  if (items.empty() || items.size() > 50 || batchUuid.length() == 0 ||
+      batchUuid.length() > 36) return false;
+
+  JsonDocument requestDoc;
+  requestDoc["batch_uuid"] = batchUuid;
+  JsonArray requestItems = requestDoc["items"].to<JsonArray>();
+  for (const auto& txn : items) {
+    // This endpoint adapter is for manual Cashier payments. Vending records
+    // require the product/slot mapping contract and must not be misencoded.
+    if (txn.slotNo != 0 || !txn.productId.empty()) return false;
+    JsonObject item = requestItems.add<JsonObject>();
+    item["txn_uuid"] = txn.txnUuid;
+    item["uid"] = txn.uid;
+    item["slot_no"] = nullptr;
+    item["product_id"] = nullptr;
+    item["manual_amount"] = txn.price;
+    item["price"] = txn.price;
+    item["offline_ts"] = txn.offlineTs;
+    item["dispense_result"] = nullptr;
+    item["pin_fail_events"] = 0;
+  }
+
+  String body;
+  serializeJson(requestDoc, body);
+  int statusCode = 0;
+  String responseBody;
+  if (!request("POST", "/api/v1/device/sync", body, statusCode, responseBody) ||
+      statusCode != 200) return false;
+
+  JsonDocument responseDoc;
+  if (deserializeJson(responseDoc, responseBody) ||
+      !responseDoc["batch_uuid"].is<const char*>() ||
+      responseDoc["batch_uuid"].as<String>() != batchUuid ||
+      !responseDoc["results"].is<JsonArray>()) return false;
+
+  JsonArray results = responseDoc["results"].as<JsonArray>();
+  std::vector<std::pair<std::string, size_t>> resultCounts;
+  resultCounts.reserve(items.size());
+  for (const auto& txn : items) resultCounts.emplace_back(txn.txnUuid, 0);
+
+  for (JsonVariant result : results) {
+    if (!result["txn_uuid"].is<const char*>() || !result["status"].is<const char*>()) continue;
+    const String status = result["status"].as<String>();
+    if (status != "ACCEPTED" && status != "DUPLICATE" && status != "REJECTED") continue;
+    const std::string txnUuid = result["txn_uuid"].as<std::string>();
+    for (auto& count : resultCounts) {
+      if (count.first == txnUuid) ++count.second;
+    }
+  }
+
+  for (const auto& count : resultCounts) {
+    if (count.second == 1) acknowledgedTxnUuids.push_back(count.first);
+  }
   return true;
 }

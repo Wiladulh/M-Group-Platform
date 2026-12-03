@@ -4,6 +4,8 @@
 #include <Keypad.h>
 #include <MFRC522.h>
 #include <Preferences.h>
+#include <SPI.h>
+#include <Wire.h>
 #include <WiFi.h>
 #include <time.h>
 #include <esp_system.h>
@@ -16,7 +18,6 @@
 #include "mgroup_util.h"
 
 namespace {
-constexpr uint32_t kFirmwareVersion = 1;
 constexpr uint32_t kQueueCapacity = 500;
 
 Adafruit_SSD1306 display(128, 64, &Wire, -1);
@@ -57,7 +58,6 @@ String caCertificate;
 String amountBuffer;
 String pinBuffer;
 String currentUid;
-String statusLine;
 enum class Screen : uint8_t { Home, Amount, WaitingCard, Pin, Result, BalanceCard, BalancePin };
 Screen screen = Screen::Home;
 uint32_t screenStarted = 0;
@@ -273,6 +273,10 @@ void handleKey(char key) {
 
 void startProvisioning() {
   WiFiManager manager;
+  const uint32_t setupCode = esp_random() % 90000000UL + 10000000UL;
+  const String setupPassword = String(setupCode);
+  show("Setup Wi-Fi", setupPassword);
+  Serial.printf("Setup AP password: %s\\n", setupPassword.c_str());
   WiFiManagerParameter serverField("server", "Server URL", baseUrl.c_str(), 160);
   WiFiManagerParameter idField("device_id", "Device ID dari server", deviceId.c_str(), 32);
   WiFiManagerParameter tokenField("device_token", "Device Token", "", 96);
@@ -289,7 +293,7 @@ void startProvisioning() {
     if (strlen(tokenField.getValue()) > 0) preferences.putString("device_token", tokenField.getValue());
     preferences.putString("tls_ca", caField.getValue());
   });
-  const bool connected = manager.autoConnect("MGROUP-CASHIER-SETUP");
+  const bool connected = manager.autoConnect("MGROUP-CASHIER-SETUP", setupPassword.c_str());
   if (!connected) ESP.restart();
   baseUrl = preferences.getString("server_url", "");
   deviceId = preferences.getString("device_id", "");
@@ -298,6 +302,11 @@ void startProvisioning() {
 }
 
 void setupHardware() {
+  const uint8_t rows[] = {PIN_KEYPAD_ROW1, PIN_KEYPAD_ROW2, PIN_KEYPAD_ROW3, PIN_KEYPAD_ROW4};
+  for (uint8_t pin : rows) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, HIGH);
+  }
   Wire.begin(PIN_OLED_SDA, PIN_OLED_SCL);
   if (!display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR)) {
     Serial.println("OLED SSD1306 tidak terdeteksi");

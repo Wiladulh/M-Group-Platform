@@ -56,12 +56,14 @@ async def lifespan(application: FastAPI):
     connection = engine.connect()
     application.state.database_connection = connection
     await broadcast_bus.start()
-    background_tasks = [
-        asyncio.create_task(bind_expiry_loop(application)),
-        asyncio.create_task(offline_monitor_loop(application)),
-        asyncio.create_task(pending_dispense_monitor_loop(application)),
-        asyncio.create_task(admin_session_monitor_loop(application)),
-    ]
+    background_tasks = []
+    if get_settings().background_loops_enabled:
+        background_tasks = [
+            asyncio.create_task(bind_expiry_loop(application)),
+            asyncio.create_task(offline_monitor_loop(application)),
+            asyncio.create_task(pending_dispense_monitor_loop(application)),
+            asyncio.create_task(admin_session_monitor_loop(application)),
+        ]
     try:
         yield
     finally:

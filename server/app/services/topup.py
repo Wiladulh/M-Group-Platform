@@ -216,11 +216,46 @@ def process_cashier_topup(
 
     try:
         with session.begin():
-            current_card = session.get(Card, card_id)
-            current_member = session.get(Member, member_id)
-            current_operator = session.get(Operator, operator_id)
+            current_card = session.scalar(select(Card).where(Card.id == card_id).with_for_update())
+            current_member = session.scalar(
+                select(Member).where(Member.id == member_id).with_for_update()
+            )
+            current_operator = session.scalar(
+                select(Operator).where(Operator.id == operator_id).with_for_update()
+            )
             if current_card is None or current_member is None or current_operator is None:
                 raise DomainError(code="CARD_UNKNOWN", status_code=422)
+            if current_card.uid != payload.uid.upper():
+                raise DomainError(code="CARD_UNKNOWN", status_code=422)
+            if current_card.status == "LOCKED":
+                raise DomainError(code="CARD_LOCKED", status_code=422)
+            if current_card.status != "ACTIVE":
+                raise DomainError(code="CARD_INACTIVE", status_code=422)
+            if current_member.status != "ACTIVE":
+                raise DomainError(code="MEMBER_SUSPENDED", status_code=422)
+            if not current_operator.is_active:
+                raise DomainError(code="OPERATOR_INVALID", status_code=422)
+            if (
+                current_operator.locked_until is not None
+                and _aware(current_operator.locked_until) > _utc_now()
+            ):
+                raise DomainError(code="OPERATOR_LOCKED", status_code=422)
+            if not verify_pin(payload.pin, current_card.pin_hash):
+                raise DomainError(code="INVALID_PIN", status_code=422)
+            if not verify_operator_pin(payload.operator_pin, current_operator.operator_pin_hash):
+                raise DomainError(code="OPERATOR_INVALID", status_code=422)
+            assignment_exists = session.scalar(
+                select(OperatorDevice.id).where(
+                    OperatorDevice.operator_id == current_operator.id,
+                    OperatorDevice.device_id == device_auth.id,
+                )
+            )
+            if assignment_exists is None:
+                raise DomainError(
+                    code="OPERATOR_INVALID",
+                    status_code=422,
+                    message="Operator tidak terikat ke unit ini",
+                )
             before = current_member.balance
             if current_card.pin_fail_count:
                 current_card.pin_fail_count = 0

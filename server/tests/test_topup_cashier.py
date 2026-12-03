@@ -126,6 +126,26 @@ def post(env, **overrides):
     return env["client"].post("/api/v1/topups", json=body(**overrides), headers=headers(env))
 
 
+def test_topup_revalidates_card_inside_credit_transaction(topup_env, monkeypatch):
+    import app.services.topup as topup_service
+
+    original_verify = topup_service._verify_member_pin
+
+    def verify_then_deactivate(session, card_id, pin, pin_hash):
+        original_verify(session, card_id, pin, pin_hash)
+        session.rollback()
+        with topup_env["factory"].begin() as other:
+            other.get(Card, card_id).status = "INACTIVE"
+
+    monkeypatch.setattr(topup_service, "_verify_member_pin", verify_then_deactivate)
+    response = post(topup_env)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "CARD_INACTIVE"
+    with topup_env["factory"]() as session:
+        assert session.scalar(select(Member.balance)) == 10_000
+        assert session.scalar(select(TopUpRequest)) is None
+
+
 def test_topup_success(topup_env):
     response = post(topup_env)
     assert response.status_code == 200, response.text

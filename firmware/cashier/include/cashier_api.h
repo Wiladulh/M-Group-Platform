@@ -18,6 +18,11 @@ class CashierApi final : public mgroup::ServerLink {
                    std::vector<std::string>& acknowledgedTxnUuids);
   bool refreshMemberCache(mgroup::MemberCache& cache);
   bool getOfflineSettings(mgroup::OfflineSettings& settings);
+  bool topup(const String& uid, const String& memberPin, int64_t amount,
+             uint32_t operatorNo, const String& operatorPin, const String& txnUuid,
+             int64_t timestamp, String& memberName, int64_t& balanceBefore,
+             int64_t& balanceAfter, String& errorCode);
+  bool secureTransport() const { return baseUrl_.startsWith("https://"); }
 
  private:
   String baseUrl_;

@@ -285,7 +285,7 @@ void startProvisioning() {
   const uint32_t setupCode = esp_random() % 90000000UL + 10000000UL;
   const String setupPassword = String(setupCode);
   show("Setup Wi-Fi", setupPassword);
-  Serial.printf("Setup AP password: %s\\n", setupPassword.c_str());
+  Serial.printf("Setup AP password: %s\n", setupPassword.c_str());
   WiFiManagerParameter serverField("server", "Server URL", baseUrl.c_str(), 160);
   WiFiManagerParameter idField("device_id", "Device ID dari server", deviceId.c_str(), 32);
   WiFiManagerParameter tokenField("device_token", "Device Token", "", 96);
@@ -354,7 +354,7 @@ void setup() {
   if (!pendingQueueStorageReady) {
     Serial.println("Persistent queue unavailable; offline payments must remain disabled");
   } else {
-    Serial.printf("Persistent queue recovered: %u records, %u corrupt\\n",
+    Serial.printf("Persistent queue recovered: %u records, %u corrupt\n",
                   static_cast<unsigned>(pendingQueue.size()),
                   static_cast<unsigned>(pendingQueueStorage.corruptRecords()));
   }

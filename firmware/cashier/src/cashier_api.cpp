@@ -1,5 +1,7 @@
 #include "cashier_api.h"
 
+#include <WiFi.h>
+
 #include <ArduinoJson.h>
 #include <algorithm>
 #include <cstring>

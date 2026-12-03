@@ -18,6 +18,8 @@ struct CacheEntry {
   std::string pinSalt;
   bool cardActive = false;
   uint32_t localFailCount = 0;
+  uint32_t serverFailCount = 0;
+  uint32_t pendingPinFailEvents = 0;
   uint64_t entryVersion = 0;
 };
 

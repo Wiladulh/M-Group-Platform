@@ -193,7 +193,7 @@ bool CashierApi::syncPending(const std::vector<mgroup::PendingTxn>& items,
   for (JsonVariant result : results) {
     if (!result["txn_uuid"].is<const char*>() || !result["status"].is<const char*>()) continue;
     const String status = result["status"].as<String>();
-    if (status != "ACCEPTED" && status != "DUPLICATE" && status != "REJECTED") continue;
+    if (status != "ACCEPTED" && status != "DUPLICATE") continue;
     const std::string txnUuid = result["txn_uuid"].as<std::string>();
     for (auto& count : resultCounts) {
       if (count.first == txnUuid) ++count.second;

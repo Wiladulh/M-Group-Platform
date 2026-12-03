@@ -216,9 +216,7 @@ def process_cashier_topup(
 
     try:
         with session.begin():
-            current_card = session.scalar(
-                select(Card).where(Card.id == card_id).with_for_update()
-            )
+            current_card = session.scalar(select(Card).where(Card.id == card_id).with_for_update())
             current_member = session.scalar(
                 select(Member).where(Member.id == member_id).with_for_update()
             )

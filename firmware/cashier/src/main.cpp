@@ -170,7 +170,7 @@ void submitPayment() {
   input.amount = amountBuffer.toInt();
   input.ts = timestamp;
 
-  offlineSettings.enabled = offlineSettings.enabled && memberCacheStorageReady;
+  offlineSettings.enabled = false;
   mgroup::CashierPay payment(api, deviceClock, memberCache, pendingQueue,
                              offlineSettings,
                              [](const std::string& uid, const std::string& pin) {
@@ -215,7 +215,7 @@ void refreshServerState(bool force) {
 
   mgroup::OfflineSettings remoteSettings;
   if (api.getOfflineSettings(remoteSettings)) {
-    offlineSettings.enabled = remoteSettings.enabled;
+    offlineSettings.enabled = false;  // Offline debit stays gated until PIN-failure reconciliation is implemented.
     offlineSettings.txnMax = remoteSettings.txnMax;
     offlineSettings.maxWindowSeconds = remoteSettings.maxWindowSeconds;
     preferences.putBool("offline_enabled", offlineSettings.enabled);
@@ -439,7 +439,7 @@ void setup() {
   const uint32_t ntpStarted = millis();
   while (deviceClock.epochSeconds() == 0 && millis() - ntpStarted < 10000) delay(250);
   api.begin(baseUrl, deviceId, deviceToken, caCertificate);
-  offlineSettings.enabled = preferences.getBool("offline_enabled", false) && memberCacheStorageReady;
+  offlineSettings.enabled = false;
   offlineSettings.txnMax = preferences.getUInt("offline_txn_max", 30000);
   offlineSettings.maxWindowSeconds = preferences.getUInt("offline_window_s", 86400);
   offlineSettings.lastSuccessfulSync = preferences.getUInt("last_sync", 0);

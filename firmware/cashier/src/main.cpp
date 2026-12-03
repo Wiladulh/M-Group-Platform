@@ -185,9 +185,9 @@ void submitPayment() {
   show("Memproses bayar", "Mohon tunggu");
   const mgroup::PayResult result = payment.pay(input);
   pinBuffer = "";
+  if (memberCacheStorageReady) memberCacheStorage.save(memberCache);
 
   if (result.outcome == mgroup::PayResult::Outcome::Completed) {
-    if (memberCacheStorageReady) memberCacheStorage.save(memberCache);
     show("PEMBAYARAN BERHASIL", "Sisa Rp " + String(result.balanceAfter));
   } else if (result.outcome == mgroup::PayResult::Outcome::Declined) {
     show("DITOLAK: " + String(result.code.c_str()), "Periksa kartu/PIN");
@@ -436,6 +436,8 @@ void setup() {
   }
 
   configTime(7 * 3600, 0, "pool.ntp.org", "time.google.com");
+  const uint32_t ntpStarted = millis();
+  while (deviceClock.epochSeconds() == 0 && millis() - ntpStarted < 10000) delay(250);
   api.begin(baseUrl, deviceId, deviceToken, caCertificate);
   offlineSettings.enabled = preferences.getBool("offline_enabled", false) && memberCacheStorageReady;
   offlineSettings.txnMax = preferences.getUInt("offline_txn_max", 30000);

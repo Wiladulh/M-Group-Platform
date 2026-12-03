@@ -24,7 +24,7 @@ bool CashierApi::request(const char* method, const String& path, const String& b
   bool started = false;
 
   if (url.startsWith("https://")) {
-    if (caCertificate_.isEmpty()) return false;
+    if (caCertificate_.length() == 0) return false;
     tlsClient.setCACert(caCertificate_.c_str());
     started = http.begin(tlsClient, url);
   } else if (url.startsWith("http://")) {

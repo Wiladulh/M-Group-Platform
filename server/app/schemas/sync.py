@@ -54,6 +54,8 @@ class CacheEntryDelta(BaseModel):
     balance_snapshot: int
     snapshot_ts: str
     offline_allowance: int
+    pin_verifier: str = ""
+    pin_salt: str = ""
     card_status: str
     entry_version: int
 

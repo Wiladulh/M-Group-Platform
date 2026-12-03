@@ -30,6 +30,7 @@ dev = [
     "pytest-asyncio",
     "pytest-cov",
     "httpx",
+    "httpx2",
     "ruff",
     "bandit",
 ]

@@ -1,0 +1,23 @@
+#pragma once
+
+#define PIN_OLED_SDA 21
+#define PIN_OLED_SCL 22
+#define OLED_I2C_ADDR 0x3C
+
+#define PIN_RC522_SS 5
+#define PIN_RC522_SCK 18
+#define PIN_RC522_MOSI 23
+#define PIN_RC522_MISO 19
+#define PIN_RC522_RST 27
+
+#define PIN_KEYPAD_ROW1 32
+#define PIN_KEYPAD_ROW2 25
+#define PIN_KEYPAD_ROW3 4
+#define PIN_KEYPAD_ROW4 0
+#define PIN_KEYPAD_COL1 26
+#define PIN_KEYPAD_COL2 33
+#define PIN_KEYPAD_COL3 17
+#define PIN_KEYPAD_COL4 16
+
+#define PIN_STATUS_LED 13
+#define PIN_BUZZER 14

@@ -1,6 +1,7 @@
 #include "cashier_api.h"
 
 #include <ArduinoJson.h>
+#include <cstring>
 
 void CashierApi::begin(const String& baseUrl, const String& deviceId,
                        const String& deviceToken, const String& caCertificate) {
@@ -55,7 +56,7 @@ bool CashierApi::request(const char* method, const String& path, const String& b
 mgroup::ServerReply CashierApi::parsePaymentResponse(int statusCode, const String& body,
                                                       bool transactionStatus) {
   mgroup::ServerReply reply;
-  if (statusCode <= 0) return reply;
+  if (statusCode <= 0 || statusCode >= 500) return reply;
 
   JsonDocument doc;
   if (deserializeJson(doc, body)) {

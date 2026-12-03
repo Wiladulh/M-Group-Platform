@@ -1,5 +1,34 @@
 # Progress
 
+## Status terkini (per 2026-12-03)
+
+- Perkiraan progres server: sekitar 85–90% dari fitur spec. Ini perkiraan, bukan hitungan resmi.
+- Server sudah mencakup: member, kartu, top-up, transaksi, admin cashier dan vending, katalog dan gambar produk, sinkronisasi, laporan, settings, export, dashboard, identitas perangkat (MAC chip), dan simulator perangkat.
+- Firmware belum berfungsi di perangkat fisik. Belum ada transaksi NFC sungguhan.
+
+### Keputusan pemilik yang berbeda dari spec v1.3
+
+- **Cek saldo hanya online** (saldo diambil realtime dari server). Spec v1.3 §6.6, §8, dan Decision Log baris 1 masih menulis Check Balance offline dari cache. Server sudah online-only. Spec belum direvisi, dan firmware tidak boleh mengimplementasikan cek saldo offline.
+- **Gambar produk hanya di Vending.** Cashier tidak menampilkan produk, sesuai spec.
+
+### Sisa pekerjaan server
+
+- WebUI: pencarian member live (HTMX); detail top-up dengan informasi operator untuk sumber Cashier; tab Activity per perangkat; status PIN "Terkunci" yang hanya membaca status kartu; riwayat sinkronisasi (`pending_sync_log`) dan perbandingan versi dari heartbeat di tab Sinkronisasi; modal HTMX; durasi sejak status berubah di tabel perangkat; antrean bermasalah di alert dashboard; penolakan UID tidak dikenal di Antrean Bermasalah; screenshot per menu pada 1280 dan 390 px.
+- Protokol dan perangkat: `WS_PROTOCOL.md`; `catalog.changed` via WebSocket; pengujian otomatis binding end-to-end lewat `--scan-uid`; pengurangan stok untuk transaksi offline yang tersinkron.
+- Dokumentasi: state machine transaksi dan binding sebagai Mermaid; BOM dengan jumlah dan harga.
+- Deployment: build Docker dan `docker compose up`; persistensi media lewat unggah gambar di container.
+
+### Sisa pekerjaan firmware
+
+- `firmware-common`: verifikasi PIN PBKDF2, penulisan file dengan fsync, WiFi, WebSocket, HTTP, sinkronisasi batch, state machine Cashier dan Vending, portal provisioning, dan `platformio.ini`.
+- Cashier: adaptor HTTP ke server, layar, NFC, keypad, PBKDF2 di ESP32, serta penanganan `force_disconnect` dan `cache.invalidate`.
+- Vending: belum ditulis sama sekali (state machine, servo, katalog, unduh gambar).
+- Layar Check Balance di Cashier dan Vending (online saja, sesuai keputusan di atas).
+
+### Catatan dokumen
+
+Entri sejarah dipertahankan. Item yang sudah ditutup di tahap berikutnya diberi penanda "→ ditutup …". Item yang belum ditutup tetap seperti aslinya.
+
 ## P13-FIX1 — DONE (CI green on release target)
 
 - Status: DONE; CI green on the release target SHA.
@@ -27,7 +56,7 @@
   + multi-import). Specific Ruff 0.17.4 trigger not confirmed due to lack
   of `ruff check --diff` in CI. Revisit in P15 with local `ruff` access.
 
-## P14 — WebUI 3a (in progress)
+## P14 — WebUI 3a (selesai; sisa item ada di Status terkini)
 
 - Baseline: spec v1.3 §14 + Decision Log #21 (single admin, no RBAC).
 - Scope: auth, layout, dashboard, member, top-up, transactions.
@@ -50,7 +79,9 @@
   - Starlette httpx deprecation warning di testclient.
 - Out of scope P14-a (deferred): auth, dashboard, member, topup, transactions, RBAC, QRIS/Xendit, vendor libraries (HTMX/Alpine/Chart.js).
 
-## Audit status cabang P14 (2026-11-25)
+## Audit status cabang P14 (2026-11-25, historis)
+
+Semua item di daftar 'Belum' pada bagian ini sudah dikerjakan di P14-d sampai P15-g.
 
 Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum tercatat di dokumen ini. Hasil verifikasi:
 
@@ -75,7 +106,7 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Lihat NIK: hanya lewat POST dengan CSRF, dicatat di audit (`MEMBER_NIK_REVEALED`).
 - Perbaikan: form registrasi dan edit sebelumnya mengembalikan 400 generik saat field wajib kosong (handler global untuk `RequestValidationError`). Sekarang field diterima sebagai opsional dan divalidasi oleh Pydantic, sehingga pesan error tampil di form (422).
 - Test: 11 test baru di `tests/test_web_member_detail.py`. Total 278 passed, coverage ~89,9%, ruff check dan format clean.
-- Belum: paginasi riwayat saldo (saat ini 50 terakhir), push WebSocket `cache.invalidate` saat suspend (saat ini hanya versi cache yang dinaikkan; unit mengambil delta lewat sync), Manage Card, dan Activity tabs per perangkat.
+- Belum: paginasi riwayat saldo → ditutup P15-i. Push WebSocket `cache.invalidate` saat suspend → ditutup P15-h. Manage Card → ditutup P14-e. Activity tabs per perangkat → masih terbuka.
 
 ## P14-e — Manage Card (branch `feat/manage-card`)
 
@@ -85,7 +116,7 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Nonaktifkan kartu wajib alasan `lost`, `damaged`, atau `other`. Aktifkan kembali dan buka kunci kartu `LOCKED` mengatur ulang `pin_fail_count` ke 0.
 - Setiap perubahan status kartu menaikkan versi cache member dan dicatat di audit `CARD_STATUS_CHANGED` dengan UID yang dimasking.
 - Test: 9 test baru di `tests/test_web_cards.py`. Total 296 passed, coverage ~89,7%, ruff clean.
-- Belum: tampilan PIN status "Terkunci" memakai status kartu `LOCKED` saja; push WS `cache.invalidate` belum dikirim saat kartu dinonaktifkan (saat ini hanya versi cache yang dinaikkan).
+- Belum: tampilan PIN status "Terkunci" memakai status kartu `LOCKED` saja (masih terbuka). Push WS `cache.invalidate` saat kartu dinonaktifkan → ditutup P15-h.
 
 ## P14-f — Koreksi Saldo (branch `feat/balance-adjustment`)
 
@@ -101,7 +132,7 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Layanan tulis top-up (`AdminTopupService`) sekarang menaikkan versi cache member saat top-up dibuat dan dibatalkan.
 - Menu sidebar disamakan dengan spec 14.3: Dashboard, Member, Top Up, Transactions, Cashier, Vending, Reports, Settings. Halaman Cashier, Vending, dan Reports belum ada dan akan menjadi 404 sampai P15.
 - Test: 10 test baru di `tests/test_admin_ledger_pages.py`. Total 311 passed, ruff bersih.
-- Belum: export CSV dan XLSX (14.9 dan 14.8), pencarian live dengan HTMX (saat ini pencarian member lewat submit form), dan detail top-up dengan informasi operator untuk sumber Cashier.
+- Belum: export CSV dan XLSX → ditutup P14-h. Pencarian live dengan HTMX (masih terbuka). Detail top-up dengan informasi operator untuk sumber Cashier (masih terbuka).
 
 ## P14-h — Export CSV dan XLSX (branch `feat/exports-and-tools`)
 
@@ -118,10 +149,10 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - `tools/device_simulator.py`: subperintah `heartbeat`, `ws`, `reconnect`. Kunci perangkat dibaca dari env `DEVICE_KEY`, bukan argumen.
   - Diverifikasi terhadap uvicorn lokal: heartbeat HTTP 200, WebSocket hello_ok, putus-sambung 3/3 berhasil, kunci salah ditolak 401.
   - Belum diverifikasi: alur binding end-to-end (`--scan-uid` menjawab `bind.start`). Kodenya ada, tetapi belum diuji karena butuh sesi bind dari WebUI.
-  - Belum ada: skenario offline, sinkronisasi katalog, dan shortfall. Bergantung pada endpoint vending yang belum dibuat.
+  - Belum ada: skenario offline, sinkronisasi katalog, dan shortfall → ditutup P15-j.
 - `tools/backup.sh`: salinan SQLite memakai API backup (aman saat WAL), `PRAGMA integrity_check` pada salinan, salin `MEDIA_DIR`, tulis marker `BACKUP_DIR/last_backup.json`, dan retensi `KEEP` (default 14).
   - Diverifikasi: backup 266 KB dengan integrity ok, marker tertulis.
-- Belum: System Information belum membaca marker backup (halaman belum dibuat).
+- Belum: System Information membaca marker backup → ditutup P15-f.
 
 ## P15-b — Endpoint vending (branch `feat/vending-api`)
 
@@ -129,7 +160,7 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Pembayaran memakai `PaymentService` yang sama untuk PIN, cek clock, dan `assert_can_spend_online`. Debit lewat `_debit_internal`, lalu status `PENDING_DISPENSE`.
 - Dispense `ok` menyelesaikan transaksi dan mengurangi stok (tidak pernah di bawah nol). Dispense `failed` memakai `fail_pending_dispense`, sehingga refund penuh tercatat.
 - Diuji: 12 tes baru di `tests/test_vending_api.py`. Suite penuh: 327 lulus, coverage 89,86%.
-- Belum: `catalog.changed` via WS belum dikirim, dan versi katalog masih 0 karena halaman admin Vending (edit produk dan slot) belum dibuat. Pengurangan stok untuk transaksi offline yang tersinkron tidak diubah di sini.
+- Belum: `catalog.changed` via WS belum dikirim (masih terbuka). Versi katalog sudah naik sejak halaman admin Vending dibuat di P15-e. Pengurangan stok untuk transaksi offline yang tersinkron tidak diubah di sini (masih terbuka).
 
 ## P15-c — Seed slot vending (branch `feat/seed-vending-slots`)
 
@@ -144,7 +175,7 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Layanan: `devices_admin.py` (ID berurutan, key sekali tampil, hanya hash disimpan) dan `operators_admin.py` (nomor otomatis, PIN 6 digit lewat `validate_operator_pin`, bindings).
 - Semua aksi tulis mencatat audit. PIN dan Device Key tidak pernah masuk audit.
 - Diuji: 19 tes (`tests/test_web_cashiers.py`). Suite penuh 348 lulus, coverage 89,45%.
-- Belum: Riwayat tab Top-up dan Operator Activity (belum ada query), push WebSocket saat cabut atau ganti key (koneksi aktif belum diputus paksa), halaman Vending.
+- Belum: Riwayat tab Top-up dan Operator Activity → ditutup P15-i. Push WebSocket saat cabut atau ganti key → ditutup P15-h. Halaman Vending → ditutup P15-e.
 
 ## P15-e — Admin Vending, slot, dan produk (branch `feat/vending-admin`)
 
@@ -176,7 +207,7 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Export: CSV untuk tab aktif (UTF-8 BOM, header Indonesia, angka mentah). XLSX untuk semua tab, satu sheet per tab, kolom rupiah diformat. Nama file `mgroup-<tab>-<YYYYMMDD>-<YYYYMMDD>`.
 - Cetak: CSS cetak menyembunyikan sidebar dan tombol. Judul, periode, waktu cetak, dan nama pencetak ditampilkan.
 - Diuji: 17 tes baru (`tests/test_admin_reports.py`). Suite penuh 402 lulus, coverage 89,95%.
-- Belum: penolakan tanpa member (UID tidak dikenal) belum tampil di Antrean Bermasalah. Riwayat ada di `pending_sync_log.detail_json`.
+- Belum: penolakan tanpa member (UID tidak dikenal) belum tampil di Antrean Bermasalah (masih terbuka). Riwayat ada di `pending_sync_log.detail_json`.
 
 ## P15-h — Push WS untuk kartu nonaktif, member suspend, dan key dicabut/diganti
 
@@ -213,7 +244,7 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Pemilih periode memakai 7 dan 30 hari sesuai spec §14.6, bukan rentang 1d–1y dari v1.
 - Layanan baru `app/services/dashboard_stats.py`. Route `/admin` menerima `?days=` dan nilai selain 7/30 jatuh ke 7.
 - Diuji: 4 tes baru (`tests/test_dashboard_vending.py`). Suite penuh lulus, coverage 90,37%.
-- Belum dicakup: grafik 4-chart dari spec §14.6 (`/admin/dashboard/charts`) dan fragmen HTMX. Ini kekurangan terhadap spec yang sudah ada sebelumnya, bukan bagian dari adopsi v1.
+- Belum dicakup: grafik 4-chart dari spec §14.6 dan fragmen HTMX → ditutup P16-c.
 - Promosi dikeluarkan dari cakupan atas keputusan pemilik.
 
 ## P16-c — Dashboard lengkap sesuai spec §14.6
@@ -272,3 +303,13 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - `DEPLOY.md` dikoreksi: klaim backup media diperjelas dengan `MEDIA_DIR=./data/media` dan `DATABASE_URL`.
 - Diuji: 4 tes guard baru (`tests/test_config_guard.py`), termasuk tes bahwa pesan error tidak memuat secret. Suite penuh lulus, coverage 90,55%.
 - Belum diuji: Docker build (daemon tidak tersedia). Persistensi media belum diuji dengan unggah gambar sungguhan lewat container.
+
+## P18-c — Tindak lanjut audit (PR #37, merged)
+
+- Tes flaky: loop latar lifespan dimatikan di pytest lewat `BACKGROUND_LOOPS_ENABLED=false` (conftest). Loop berbagi koneksi `StaticPool` dengan tes, dan iterasi pertamanya langsung berjalan. Tes `test_all_four_loops_registered_in_lifespan` mengaktifkan flag secara eksplisit. Penyebab kegagalan intermiten `test_shrinking_slots_is_blocked_while_slot_is_occupied` belum berhasil direproduksi sebelum atau sesudah perubahan. Suite penuh lulus 3 kali berturut-turut.
+- `SECURE_COOKIES`: `APP_ENV=production` dengan `SECURE_COOKIES=false` menulis peringatan di log. Nilainya tidak dipaksa `true`, karena akses HTTP lokal akan gagal login.
+- Bandit: 3 temuan LOW B105 ditandai `nosec` karena false positive. Bandit ditambahkan ke dev extras dan ke langkah CI (`.github/workflows/ci.yml`).
+- Tes baru: `tests/test_image_convert.py` (5 tes: kosong, lebih dari 5 MB, bukan gambar, format tidak diizinkan, PNG valid), `tests/test_background_loops_flag.py` (2 tes), dan 2 tes di `tests/test_config_guard.py`.
+- Diuji: ruff dan bandit bersih. Suite penuh lulus, coverage 90,03%.
+- Belum: `ResourceWarning: unclosed database` masih muncul (sekitar 25–31 per run). Sumbernya belum dilacak.
+- Keputusan pemilik: cek saldo hanya online. Ini menyimpang dari spec v1.3 §6.6, §8, dan Decision Log baris 1. Server sudah online-only (`POST /api/v1/balance-check`). Yang perlu direvisi adalah spec, dan firmware tidak boleh menyediakan cek saldo offline.

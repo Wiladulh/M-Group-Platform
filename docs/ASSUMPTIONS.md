@@ -373,3 +373,8 @@
 - `APP_ENV=development` adalah default, supaya pengembangan lokal dan tes tidak berubah. Deployment nyata wajib mengatur `APP_ENV=production`, dan compose sudah mengaturnya.
 - Guard hanya memeriksa dua secret placeholder. `DATA_KEY` sudah divalidasi panjang dan format-nya sejak awal, sehingga placeholder-nya gagal lebih dulu.
 - Pemeriksaan kekuatan password admin tidak dilakukan. Guard hanya mencegah nilai default.
+
+## Cek saldo hanya online (keputusan pemilik, P18-c)
+- Cek saldo selalu mengambil saldo realtime dari server. Cashier dan Vending tidak menampilkan saldo dari cache saat offline. Layar menampilkan bahwa cek saldo memerlukan koneksi.
+- Ini menyimpang dari spec v1.3 §6.6 (Cashier saat offline), §8 (`Saldo (offline, per HH:MM)`), dan Decision Log baris 1. Spec belum direvisi. Sampai direvisi, dokumen ini yang berlaku.
+- Server sudah online-only: `POST /api/v1/balance-check` memerlukan perangkat terautentikasi dan PIN, tanpa jalur offline.

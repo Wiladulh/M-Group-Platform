@@ -196,6 +196,7 @@ static void testUnknownStatusOfflineAllowedQueuesPayment() {
   PayResult r = pay.pay(request("UID1", 3000));
   CHECK(r.outcome == PayResult::Outcome::OfflineCompleted);
   CHECK(f.queue.size() == 1);
+  CHECK(f.persistCalls == 1);
   // Guard the index: reading items()[0] on an empty queue is undefined behaviour.
   CHECK(f.queue.size() >= 1 && f.queue.items()[0].txnUuid == "CSH-001-7-1-a1b2c3d4");
   CHECK(r.balanceAfter == 7000);

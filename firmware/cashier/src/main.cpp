@@ -1,4 +1,6 @@
 #include <Arduino.h>
+#include <algorithm>
+#include <vector>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <Keypad.h>
@@ -65,6 +67,7 @@ enum class Screen : uint8_t { Home, Amount, WaitingCard, Pin, Result, BalanceCar
 Screen screen = Screen::Home;
 uint32_t screenStarted = 0;
 uint32_t lastRfidPollMs = 0;
+uint32_t lastQueueSyncMs = 0;
 
 void show(const String& first, const String& second = "") {
   display.clearDisplay();
@@ -191,6 +194,37 @@ void submitPayment() {
   }
   screen = Screen::Result;
   screenStarted = millis();
+}
+
+String newSyncBatchUuid() {
+  char value[33];
+  snprintf(value, sizeof(value), "%08lx%08lx%08lx%08lx",
+           static_cast<unsigned long>(esp_random()),
+           static_cast<unsigned long>(esp_random()),
+           static_cast<unsigned long>(esp_random()),
+           static_cast<unsigned long>(esp_random()));
+  return String(value);
+}
+
+void syncPendingQueue() {
+  if (!pendingQueueStorageReady || WiFi.status() != WL_CONNECTED ||
+      pendingQueue.size() == 0 || millis() - lastQueueSyncMs < 10000) return;
+  lastQueueSyncMs = millis();
+
+  const auto& queued = pendingQueue.items();
+  const size_t count = std::min<size_t>(queued.size(), 50);
+  std::vector<mgroup::PendingTxn> batch(queued.begin(), queued.begin() + count);
+  std::vector<std::string> acknowledged;
+  if (!api.syncPending(batch, newSyncBatchUuid(), acknowledged) || acknowledged.empty()) return;
+
+  const std::vector<std::string> previous = pendingQueue.serialize();
+  for (const auto& txnUuid : acknowledged) pendingQueue.ack(txnUuid);
+  if (!pendingQueueStorage.save(pendingQueue)) {
+    // Restore the in-memory view. The previous on-disk snapshot remains the
+    // source of truth and the server will safely deduplicate a retry.
+    pendingQueue.load(previous);
+    Serial.println("Queue ack not committed; retaining pending transactions");
+  }
 }
 
 void beginBalanceCheck() {
@@ -374,6 +408,7 @@ void setup() {
 
 void loop() {
   handleKey(keypad.getKey());
+  syncPendingQueue();
 
   if ((screen == Screen::WaitingCard || screen == Screen::BalanceCard ||
        screen == Screen::Pin || screen == Screen::BalancePin) &&

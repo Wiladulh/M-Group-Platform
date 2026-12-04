@@ -69,6 +69,12 @@ class SyncResponse(BaseModel):
     member_cache_delta: list[CacheEntryDelta]
 
 
+class CacheRemoval(BaseModel):
+    uid: str
+    entry_version: int
+
+
 class MemberCacheResponse(BaseModel):
     cache_version: int
     entries: list[CacheEntryDelta]
+    removed: list[CacheRemoval] = Field(default_factory=list)

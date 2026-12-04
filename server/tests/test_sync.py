@@ -604,3 +604,51 @@ def test_cache_excludes_suspended_member(sync_db):
     with factory() as session:
         response = get_member_cache(since=0, device=device, session=session)
     assert response.entries == []
+
+
+def test_delta_tombstones_member_leaving_cache(sync_db):
+    _, factory, device_id, member_id, _ = sync_db
+    _seed_cached_member(factory, device_id)
+    from app.routers.sync import get_member_cache
+    from app.services.cache_version import bump_member_cache_version
+
+    device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+    with factory() as session:
+        first = get_member_cache(since=0, device=device, session=session)
+    version_before = first.cache_version
+    with factory.begin() as session:
+        session.get(Member, member_id).status = "SUSPENDED"
+        bump_member_cache_version(session, member_id)
+    with factory() as session:
+        delta = get_member_cache(since=version_before, device=device, session=session)
+    assert delta.entries == []
+    assert [item.uid for item in delta.removed] == ["A1B2C3D4"]
+    assert delta.removed[0].entry_version > version_before
+
+
+def test_delta_tombstones_replaced_card_and_full_snapshot_has_none(sync_db):
+    _, factory, device_id, member_id, _ = sync_db
+    _seed_cached_member(factory, device_id)
+    from app.routers.sync import get_member_cache
+    from app.services.cache_version import bump_member_cache_version
+
+    device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+    with factory() as session:
+        first = get_member_cache(since=0, device=device, session=session)
+    version_before = first.cache_version
+    with factory.begin() as session:
+        old_card = session.scalar(select(Card).where(Card.uid == "A1B2C3D4"))
+        old_card.status = "REPLACED"
+        session.flush()
+        session.add(
+            Card(member_id=member_id, uid="0BAD0002", pin_hash=hash_pin("4601"), status="ACTIVE")
+        )
+        session.flush()
+        bump_member_cache_version(session, member_id)
+    with factory() as session:
+        delta = get_member_cache(since=version_before, device=device, session=session)
+        snapshot = get_member_cache(since=0, device=device, session=session)
+    assert [item.uid for item in delta.entries] == ["0BAD0002"]
+    assert [item.uid for item in delta.removed] == ["A1B2C3D4"]
+    assert snapshot.removed == []
+    assert [item.uid for item in snapshot.entries] == ["0BAD0002"]

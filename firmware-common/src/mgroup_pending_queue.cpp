@@ -1,6 +1,7 @@
 #include "mgroup_pending_queue.h"
 
 #include <algorithm>
+#include <limits>
 
 #include "mgroup_util.h"
 
@@ -40,13 +41,43 @@ bool parseInt(const std::string& s, int64_t& out) {
     i = 1;
     if (s.size() == 1) return false;
   }
-  int64_t value = 0;
+  // Accumulate the magnitude in unsigned space and stop before it exceeds the range.
+  const uint64_t limit = negative ? static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + 1
+                                  : static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
+  uint64_t magnitude = 0;
   for (; i < s.size(); ++i) {
     if (s[i] < '0' || s[i] > '9') return false;
-    value = value * 10 + (s[i] - '0');
+    const uint64_t digit = static_cast<uint64_t>(s[i] - '0');
+    if (magnitude > (limit - digit) / 10) return false;  // magnitude * 10 + digit would exceed limit
+    magnitude = magnitude * 10 + digit;
   }
-  out = negative ? -value : value;
+  if (!negative) {
+    out = static_cast<int64_t>(magnitude);
+  } else if (magnitude == limit) {
+    out = std::numeric_limits<int64_t>::min();
+  } else {
+    out = -static_cast<int64_t>(magnitude);
+  }
   return true;
+}
+
+// Largest slot number in spec 9 (Vending); 0 is used by manual Cashier payments.
+constexpr int64_t kMaxSlotNo = 16;
+
+// Semantic checks shared by enqueue() and load() (audit finding 5).
+bool validPendingTxn(const PendingTxn& txn) {
+  if (txn.txnUuid.empty() || txn.uid.empty()) return false;
+  if (txn.price <= 0 || txn.offlineTs < 0) return false;
+  if (txn.slotNo < 0 || txn.slotNo > kMaxSlotNo) return false;
+  if (hasForbidden(txn)) return false;
+  return true;
+}
+
+bool hasUuid(const std::vector<PendingTxn>& items, const std::string& txnUuid) {
+  for (const auto& item : items) {
+    if (item.txnUuid == txnUuid) return true;
+  }
+  return false;
 }
 
 }  // namespace
@@ -71,6 +102,9 @@ bool decodePendingLine(const std::string& line, PendingTxn& out) {
   int64_t offlineTs = 0;
   int64_t slot = 0;
   if (!parseInt(f[2], price) || !parseInt(f[3], offlineTs) || !parseInt(f[4], slot)) return false;
+  if (slot < std::numeric_limits<int32_t>::min() || slot > std::numeric_limits<int32_t>::max()) {
+    return false;
+  }
   out.txnUuid = f[0];
   out.uid = f[1];
   out.price = price;
@@ -83,10 +117,8 @@ bool decodePendingLine(const std::string& line, PendingTxn& out) {
 
 bool PendingQueue::enqueue(const PendingTxn& txn) {
   if (items_.size() >= maxLength_) return false;
-  if (hasForbidden(txn)) return false;
-  for (const auto& item : items_) {
-    if (item.txnUuid == txn.txnUuid) return false;
-  }
+  if (!validPendingTxn(txn)) return false;
+  if (hasUuid(items_, txn.txnUuid)) return false;
   items_.push_back(txn);
   return true;
 }
@@ -115,17 +147,19 @@ std::vector<std::string> PendingQueue::serialize() const {
 }
 
 size_t PendingQueue::load(const std::vector<std::string>& lines) {
-  size_t corrupt = 0;
+  size_t rejected = 0;
   items_.clear();
   for (const auto& line : lines) {
     PendingTxn txn;
-    if (!decodePendingLine(line, txn)) {
-      ++corrupt;
+    const bool ok = decodePendingLine(line, txn) && validPendingTxn(txn) &&
+                    !hasUuid(items_, txn.txnUuid) && items_.size() < maxLength_;
+    if (!ok) {
+      ++rejected;
       continue;
     }
     items_.push_back(txn);
   }
-  return corrupt;
+  return rejected;
 }
 
 }  // namespace mgroup

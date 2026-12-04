@@ -206,12 +206,83 @@ static void testPendingQueue() {
   CHECK(after.size() == 0);
 }
 
+// Builds a line whose CRC is valid, so only the semantic/range checks can reject it.
+static std::string lineWithPayload(const std::string& payload) {
+  return payload + "|" + toHex8(crc32(payload));
+}
+
+static void testPendingQueueValidation() {
+  // load() honours maxLength_ and rejects duplicate txn_uuid.
+  std::vector<std::string> three = {encodePendingLine(txn("v-1", "UID1", 100)),
+                                    encodePendingLine(txn("v-2", "UID1", 100)),
+                                    encodePendingLine(txn("v-3", "UID1", 100))};
+  PendingQueue capped(2);
+  CHECK(capped.load(three) == 1);
+  CHECK(capped.size() == 2);
+
+  PendingQueue dup(10);
+  CHECK(dup.load({three[0], three[0]}) == 1);
+  CHECK(dup.size() == 1);
+
+  // Each invalid record has a valid CRC but breaks a semantic rule.
+  PendingTxn badPrice = txn("v-4", "UID1", 0);
+  PendingTxn negativePrice = txn("v-5", "UID1", -5);
+  PendingTxn negativeTs = txn("v-6", "UID1", 100);
+  negativeTs.offlineTs = -1;
+  PendingTxn slotTooHigh = txn("v-7", "UID1", 100);
+  slotTooHigh.slotNo = 17;
+  PendingTxn slotNegative = txn("v-8", "UID1", 100);
+  slotNegative.slotNo = -1;
+  PendingTxn emptyUid = txn("v-9", "", 100);
+  PendingTxn emptyUuid = txn("", "UID1", 100);
+  std::vector<std::string> invalid = {
+      encodePendingLine(badPrice),     encodePendingLine(negativePrice),
+      encodePendingLine(negativeTs),   encodePendingLine(slotTooHigh),
+      encodePendingLine(slotNegative), encodePendingLine(emptyUid),
+      encodePendingLine(emptyUuid)};
+  PendingQueue strict(10);
+  CHECK(strict.load(invalid) == invalid.size());
+  CHECK(strict.size() == 0);
+
+  // enqueue() applies the same semantic rules.
+  PendingQueue q(10);
+  CHECK(!q.enqueue(badPrice));
+  CHECK(!q.enqueue(slotTooHigh));
+  CHECK(!q.enqueue(emptyUid));
+  CHECK(q.size() == 0);
+
+  // Numeric overflow is rejected without undefined behaviour.
+  PendingTxn decoded;
+  CHECK(!decodePendingLine(lineWithPayload("tx|UID1|9223372036854775808|1|0|PRD|ok"), decoded));
+  CHECK(!decodePendingLine(lineWithPayload("tx|UID1|-9223372036854775809|1|0|PRD|ok"), decoded));
+  CHECK(!decodePendingLine(lineWithPayload("tx|UID1|100|99999999999999999999|0|PRD|ok"), decoded));
+  CHECK(!decodePendingLine(lineWithPayload("tx|UID1|100|1|99999999999|PRD|ok"), decoded));
+  CHECK(decodePendingLine(lineWithPayload("tx|UID1|9223372036854775807|1|0|PRD|ok"), decoded));
+  CHECK(decoded.price == 9223372036854775807LL);
+  CHECK(decodePendingLine(lineWithPayload("tx|UID1|-9223372036854775808|1|0|PRD|ok"), decoded));
+  CHECK(decoded.price == -9223372036854775807LL - 1);
+
+  PendingQueue overflow(10);
+  CHECK(overflow.load({lineWithPayload("tx|UID1|9223372036854775808|1|0|PRD|ok")}) == 1);
+  CHECK(overflow.size() == 0);
+
+  // Valid queues still round-trip unchanged.
+  PendingQueue good(10);
+  CHECK(good.enqueue(txn("g-1", "UID1", 5000)));
+  CHECK(good.enqueue(txn("g-2", "UID2", 7000)));
+  PendingQueue reloaded(10);
+  CHECK(reloaded.load(good.serialize()) == 0);
+  CHECK(reloaded.size() == 2);
+  CHECK(reloaded.spentLocal("UID1") == 5000);
+}
+
 int main() {
   testMac();
   testUtil();
   testOfflinePolicy();
   testMemberCache();
   testPendingQueue();
+  testPendingQueueValidation();
   std::printf("%d checks, %d failures\n", checks, failures);
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

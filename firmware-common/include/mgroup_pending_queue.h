@@ -41,7 +41,8 @@ class PendingQueue {
   // Serialized lines for the append-only log.
   std::vector<std::string> serialize() const;
 
-  // Loads lines from the log. Corrupt lines are skipped and counted in the return value.
+  // Loads lines from the log. Lines with a bad CRC, invalid fields, a duplicate txn_uuid,
+  // or anything beyond maxLength_ are skipped and counted in the return value (audit finding 5).
   size_t load(const std::vector<std::string>& lines);
 
  private:

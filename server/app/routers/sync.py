@@ -62,6 +62,9 @@ def get_member_cache(
         .where(
             OfflineAllowance.device_id == device.id,
             Member.id.in_(member_ids),
+            # Spec 10.1: only ACTIVE cards and ACTIVE members are cached (audit temuan 2).
+            Member.status == "ACTIVE",
+            Card.status == "ACTIVE",
         )
         .order_by(Member.member_code, Card.uid)
     ).all()

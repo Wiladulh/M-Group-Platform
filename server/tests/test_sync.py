@@ -556,3 +556,51 @@ def test_results_follow_input_order_when_offline_ts_is_reversed(sync_db):
         response = SyncService(session).process_batch(device, batch)
     assert [result.txn_uuid for result in response.results] == ["rev-a", "rev-b", "rev-c"]
     assert response.accepted + response.rejected == response.total == 3
+
+
+def _seed_cached_member(factory, device_id):
+    device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+    with factory() as session:
+        SyncService(session).process_batch(device, _batch(txn_uuid="filter-seed-txn"))
+
+
+def test_cache_excludes_replaced_card_rows(sync_db):
+    _, factory, device_id, member_id, _ = sync_db
+    _seed_cached_member(factory, device_id)
+    with factory.begin() as session:
+        session.add(
+            Card(member_id=member_id, uid="0BAD0001", pin_hash=hash_pin("4601"), status="REPLACED")
+        )
+    from app.routers.sync import get_member_cache
+
+    device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+    with factory() as session:
+        response = get_member_cache(since=0, device=device, session=session)
+    assert [entry.uid for entry in response.entries] == ["A1B2C3D4"]
+
+
+def test_cache_excludes_locked_card(sync_db):
+    _, factory, device_id, member_id, _ = sync_db
+    _seed_cached_member(factory, device_id)
+    with factory.begin() as session:
+        card = session.scalar(select(Card).where(Card.member_id == member_id))
+        card.status = "LOCKED"
+    from app.routers.sync import get_member_cache
+
+    device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+    with factory() as session:
+        response = get_member_cache(since=0, device=device, session=session)
+    assert response.entries == []
+
+
+def test_cache_excludes_suspended_member(sync_db):
+    _, factory, device_id, member_id, _ = sync_db
+    _seed_cached_member(factory, device_id)
+    with factory.begin() as session:
+        session.get(Member, member_id).status = "SUSPENDED"
+    from app.routers.sync import get_member_cache
+
+    device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+    with factory() as session:
+        response = get_member_cache(since=0, device=device, session=session)
+    assert response.entries == []

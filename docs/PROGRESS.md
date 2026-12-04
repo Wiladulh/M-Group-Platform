@@ -313,3 +313,21 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Diuji: ruff dan bandit bersih. Suite penuh lulus, coverage 90,03%.
 - Belum: `ResourceWarning: unclosed database` masih muncul (sekitar 25–31 per run). Sumbernya belum dilacak.
 - Keputusan pemilik: cek saldo hanya online. Ini menyimpang dari spec v1.3 §6.6, §8, dan Decision Log baris 1. Server sudah online-only (`POST /api/v1/balance-check`). Yang perlu direvisi adalah spec, dan firmware tidak boleh menyediakan cek saldo offline.
+
+## P18-d — Remediasi audit ChatGPT (docs/audit-chatgpt.txt)
+
+Enam temuan sudah diverifikasi terhadap kode, lalu diperbaiki dalam PR terpisah.
+
+- Temuan 1 (PR #44): txn_uuid duplikat dalam satu batch sync ditolak (422). Respons diurutkan menurut posisi input.
+- Temuan 2 (PR #45): member-cache hanya memuat kartu dan member ACTIVE (spec 10.1).
+- Temuan 3 (PR #47): respons delta member-cache memuat `removed` (tombstone). Full snapshot tidak memuat tombstone. Penerapannya di firmware belum ada.
+- Temuan 4 (PR #46): status kartu dan member diperiksa ulang di dalam transaksi debit cashier dan vending.
+- Temuan 5 (PR #48, firmware-common): load() antrean memakai validasi yang sama dengan enqueue(). Parsing angka aman dari overflow. Tes native 183 cek, ASan dan UBSan bersih.
+- Temuan 6 (PR #49): reservasi stok vending dengan migrasi 0010. Stok tetap berkurang saat dispense berhasil (spec 9.4).
+
+Belum dikerjakan dari audit:
+- Uji concurrency pada database target untuk temuan 4 dan 6. Tes saat ini berurutan.
+- Penerapan tombstone di firmware (DELETE idempoten, versi cache persisten).
+- `SyncResponse.member_cache_delta` belum memuat tombstone.
+- `pin_verifier`, `pin_salt`, dan `local_fail_count` belum ada di entri cache, padahal spec 10.1 mewajibkannya. Ini di luar audit, tetapi berdampak pada PIN offline.
+

@@ -9,6 +9,7 @@ from app.models import Card, Member, OfflineAllowance
 from app.schemas.sync import MemberCacheResponse, SyncBatch, SyncResponse
 from app.security.device_auth import DeviceAuthInfo, require_device
 from app.services.allowance import compute_cached_members_for_device
+from app.services.cache_removals import cache_removals
 from app.services.cache_version import (
     get_member_cache_entry_version,
     get_member_cache_version,
@@ -54,7 +55,8 @@ def get_member_cache(
 
     member_ids = compute_cached_members_for_device(session, device.id, limit=100)
     if not member_ids:
-        return MemberCacheResponse(cache_version=current, entries=[])
+        removed = [] if since == 0 else cache_removals(session, device.id, since, set())
+        return MemberCacheResponse(cache_version=current, entries=[], removed=removed)
     rows = session.execute(
         select(OfflineAllowance, Member, Card)
         .join(Member, Member.id == OfflineAllowance.member_id)
@@ -85,4 +87,10 @@ def get_member_cache(
                 "entry_version": entry_version,
             }
         )
-    return MemberCacheResponse(cache_version=current, entries=entries)
+    # A full snapshot (since=0) starts from an empty device cache, so it has no tombstones.
+    removed = (
+        []
+        if since == 0
+        else cache_removals(session, device.id, since, {entry["uid"] for entry in entries})
+    )
+    return MemberCacheResponse(cache_version=current, entries=entries, removed=removed)

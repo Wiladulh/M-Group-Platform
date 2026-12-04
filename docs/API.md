@@ -178,6 +178,11 @@ the top 100 members selected by the offline cache policy. A matching version
 returns HTTP 200 with an empty `entries` array; a future version returns HTTP
 400 `VALIDATION_ERROR`.
 
+`removed` lists `{uid, entry_version}` tombstones. The device must delete each UID from its
+local cache. This covers cards that left the cache (suspended member, replaced, inactive or
+locked card) and members that dropped out of the top-100 selection. A full snapshot
+(`since=0`) always returns an empty `removed` list.
+
 ```json
 {
   "cache_version": 12,

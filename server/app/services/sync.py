@@ -353,11 +353,16 @@ class SyncService:
             self.session.add(log_row)
             self.session.flush()
 
-            results_by_uuid: dict[str, tuple[SyncItemResult, int | None]] = {}
+            # Results are keyed by input position, never by txn_uuid (audit finding 1).
+            results_by_index: dict[int, SyncItemResult] = {}
             affected_members: set[int] = set()
-            for item in sorted(batch.items, key=lambda entry: entry.offline_ts):
+            processing_order = sorted(
+                range(len(batch.items)), key=lambda index: batch.items[index].offline_ts
+            )
+            for index in processing_order:
+                item = batch.items[index]
                 result, member_id = self._process_item(device, item)
-                results_by_uuid[item.txn_uuid] = (result, member_id)
+                results_by_index[index] = result
                 if member_id is not None:
                     affected_members.add(member_id)
                 self.session.flush()
@@ -365,7 +370,7 @@ class SyncService:
             for member_id in sorted(affected_members):
                 AllowanceService(self.session).apply_allowances(member_id)
 
-            ordered_results = [results_by_uuid[item.txn_uuid][0] for item in batch.items]
+            ordered_results = [results_by_index[index] for index in range(len(batch.items))]
             accepted = sum(result.status == "ACCEPTED" for result in ordered_results)
             rejected = sum(result.status == "REJECTED" for result in ordered_results)
             log_row.accepted = accepted

@@ -38,17 +38,22 @@ def _check_clock(ts: int, now: datetime) -> None:
         raise DomainError(code="CLOCK_SKEW", status_code=400)
 
 
-def _load_card_member(session: Session, uid: str) -> tuple[Card, Member]:
-    card = session.scalar(select(Card).where(Card.uid == uid.upper()))
-    if card is None:
-        raise DomainError(code="CARD_UNKNOWN", status_code=422)
+def _require_active(card: Card, member: Member | None) -> None:
+    """Raise the domain error for a card or member that may not spend."""
     if card.status == "LOCKED":
         raise DomainError(code="CARD_LOCKED", status_code=422)
     if card.status != "ACTIVE":
         raise DomainError(code="CARD_INACTIVE", status_code=422)
-    member = session.get(Member, card.member_id)
     if member is None or member.status != "ACTIVE":
         raise DomainError(code="MEMBER_SUSPENDED", status_code=422)
+
+
+def _load_card_member(session: Session, uid: str) -> tuple[Card, Member]:
+    card = session.scalar(select(Card).where(Card.uid == uid.upper()))
+    if card is None:
+        raise DomainError(code="CARD_UNKNOWN", status_code=422)
+    member = session.get(Member, card.member_id)
+    _require_active(card, member)
     return card, member
 
 
@@ -153,6 +158,8 @@ class PaymentService:
                 current_member = session.get(Member, member_id)
                 if current_card is None or current_member is None:
                     raise DomainError(code="CARD_UNKNOWN", status_code=422)
+                # Re-check status inside the debit transaction (audit finding 4).
+                _require_active(current_card, current_member)
                 current_card.pin_fail_count = 0
                 assert_can_spend_online(session, member_id, payload.amount)
                 txn = self.ledger._debit_internal(

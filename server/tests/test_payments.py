@@ -361,3 +361,37 @@ def test_device_config_route_remains_available(cashier):
     response = cashier["client"].get("/api/v1/device/config", headers=headers(cashier))
     assert response.status_code == 200
     assert response.json()["device_id"] == "CSH-001"
+
+
+@pytest.mark.parametrize(
+    ("target", "value", "code"),
+    [
+        ("card", "INACTIVE", "CARD_INACTIVE"),
+        ("card", "LOCKED", "CARD_LOCKED"),
+        ("member", "SUSPENDED", "MEMBER_SUSPENDED"),
+    ],
+)
+def test_status_change_between_pin_check_and_debit_is_rejected(
+    cashier, monkeypatch, target, value, code
+):
+    """Audit finding 4: a status change after the PIN check must stop the debit."""
+    import app.services.payment as payment_module
+    from sqlalchemy import update
+
+    original_check_pin = payment_module._check_pin
+
+    def change_status_after_pin(session, card_id, pin, pin_hash):
+        original_check_pin(session, card_id, pin, pin_hash)
+        if target == "card":
+            session.execute(update(Card).where(Card.id == card_id).values(status=value))
+        else:
+            member_id = session.scalar(select(Card.member_id).where(Card.id == card_id))
+            session.execute(update(Member).where(Member.id == member_id).values(status=value))
+        session.commit()
+
+    monkeypatch.setattr(payment_module, "_check_pin", change_status_after_pin)
+    response = post_payment(cashier)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == code
+    with cashier["factory"]() as session:
+        assert session.scalars(select(Transaction).where(Transaction.type == "PAYMENT")).all() == []

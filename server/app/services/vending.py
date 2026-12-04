@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import DomainError
-from app.models import Card, CatalogMeta, Product, Transaction, VendingSlot
+from app.models import Card, CatalogMeta, Member, Product, Transaction, VendingSlot
 from app.schemas.vending import (
     DispenseResultResponse,
     VendingPaymentRequest,
@@ -18,7 +18,13 @@ from app.schemas.vending import (
 from app.security.device_auth import DeviceAuthInfo
 from app.services.allowance import assert_can_spend_online
 from app.services.ledger import IdempotencyConflict, InsufficientBalance, LedgerService
-from app.services.payment import _check_clock, _check_pin, _iso_utc, _load_card_member
+from app.services.payment import (
+    _check_clock,
+    _check_pin,
+    _iso_utc,
+    _load_card_member,
+    _require_active,
+)
 
 logger = logging.getLogger(__name__)
 MEDIA_URL_PREFIX = "/api/v1/media/products"
@@ -163,8 +169,11 @@ class VendingService:
             with session.begin():
                 slot, product = _slot_and_product(session, device.id, payload.slot_no)
                 current_card = session.get(Card, card_id)
-                if current_card is None:
+                current_member = session.get(Member, member_id)
+                if current_card is None or current_member is None:
                     raise DomainError(code="CARD_UNKNOWN", status_code=422)
+                # Re-check status inside the debit transaction (audit finding 4).
+                _require_active(current_card, current_member)
                 current_card.pin_fail_count = 0
                 assert_can_spend_online(session, member_id, product.price)
                 txn = self.ledger._debit_internal(

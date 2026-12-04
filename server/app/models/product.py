@@ -46,6 +46,10 @@ class VendingSlot(TimestampMixin, Base):
     slot_no: Mapped[int] = mapped_column(Integer, nullable=False)
     product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id"))
     stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Units held by payments awaiting dispense (audit finding 6). Available = stock - reserved_stock.
+    reserved_stock: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     servo_type: Mapped[str] = mapped_column(String(16), nullable=False, default="positional")
     home_deg: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

@@ -310,3 +310,98 @@ def test_status_change_between_pin_check_and_debit_is_rejected_vending(
     assert _stock(vending) == stock_before
     with vending["factory"]() as session:
         assert session.scalars(select(Transaction).where(Transaction.type == "PAYMENT")).all() == []
+
+
+def _slot_row(vending):
+    """Return (stock, reserved_stock) for VND-001 slot 1."""
+    with vending["factory"]() as session:
+        slot = session.scalar(
+            select(VendingSlot)
+            .join(Device, Device.id == VendingSlot.device_id)
+            .where(Device.device_id == "VND-001", VendingSlot.slot_no == 1)
+        )
+        return slot.stock, slot.reserved_stock
+
+
+def _set_stock(vending, stock):
+    with vending["factory"].begin() as session:
+        slot = session.scalar(
+            select(VendingSlot)
+            .join(Device, Device.id == VendingSlot.device_id)
+            .where(Device.device_id == "VND-001", VendingSlot.slot_no == 1)
+        )
+        slot.stock = stock
+
+
+def _refund_count(vending):
+    with vending["factory"]() as session:
+        return len(session.scalars(select(Transaction).where(Transaction.type == "REFUND")).all())
+
+
+def _dispense(client, vending, result, txn_uuid="vtxn-0001"):
+    return client.post(
+        f"/api/v1/vending/payments/{txn_uuid}/dispense-result",
+        headers=_headers(vending),
+        json={"result": result},
+    )
+
+
+def test_last_unit_is_reserved_only_once(vending):
+    """Audit finding 6: with one unit left, a second payment must not reserve it again."""
+    _set_stock(vending, 1)
+    client = vending["client"]
+    assert _pay(client, _headers(vending), txn_uuid="res-1").status_code == 200
+    second = _pay(client, _headers(vending), txn_uuid="res-2")
+    assert second.status_code == 422
+    assert second.json()["error"]["code"] == "OUT_OF_STOCK"
+    assert _slot_row(vending) == (1, 1)
+
+
+def test_ok_dispense_consumes_reservation_once(vending):
+    _set_stock(vending, 2)
+    client = vending["client"]
+    _pay(client, _headers(vending))
+    assert _slot_row(vending) == (2, 1)
+    assert _dispense(client, vending, "ok").status_code == 200
+    assert _slot_row(vending) == (1, 0)
+    _dispense(client, vending, "ok")  # repeated result must not consume again
+    assert _slot_row(vending) == (1, 0)
+
+
+def test_failed_dispense_releases_reservation_once(vending):
+    _set_stock(vending, 1)
+    client = vending["client"]
+    _pay(client, _headers(vending))
+    assert _dispense(client, vending, "failed").status_code == 200
+    assert _slot_row(vending) == (1, 0)
+    assert _refund_count(vending) == 1
+    _dispense(client, vending, "failed")  # repeated result must not release or refund again
+    assert _slot_row(vending) == (1, 0)
+    assert _refund_count(vending) == 1
+    assert _pay(client, _headers(vending), txn_uuid="vtxn-0002").status_code == 200
+
+
+def test_stale_pending_monitor_releases_reservation(vending):
+    import asyncio
+    from datetime import UTC, datetime, timedelta
+
+    from app.services.background_tasks import pending_dispense_monitor_once
+
+    _set_stock(vending, 1)
+    client = vending["client"]
+    _pay(client, _headers(vending))
+    with vending["factory"].begin() as session:
+        txn = session.scalar(select(Transaction).where(Transaction.txn_uuid == "vtxn-0001"))
+        txn.created_at = datetime.now(UTC) - timedelta(hours=1)
+    assert asyncio.run(pending_dispense_monitor_once()) == 1
+    assert _slot_row(vending) == (1, 0)
+    assert _pay(client, _headers(vending), txn_uuid="vtxn-0002").status_code == 200
+
+
+def test_catalog_shows_sold_out_while_last_unit_is_reserved(vending):
+    _set_stock(vending, 1)
+    client = vending["client"]
+    _pay(client, _headers(vending), txn_uuid="res-c")
+    response = client.get("/api/v1/vending/catalog", headers=_headers(vending))
+    slot_one = next(slot for slot in response.json()["slots"] if slot["slot_no"] == 1)
+    assert slot_one["is_active"] is False

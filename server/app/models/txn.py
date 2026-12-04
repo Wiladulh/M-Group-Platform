@@ -3,6 +3,7 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -58,6 +59,10 @@ class Transaction(TimestampMixin, Base):
     source: Mapped[str] = mapped_column(String(16), nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     items_json: Mapped[str | None] = mapped_column(Text)
+    # True while a vending payment holds a reserved unit; cleared exactly once (audit finding 6).
+    vending_reserved: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
     ref_txn_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"))
     note: Mapped[str | None] = mapped_column(Text)
     performed_by_type: Mapped[str] = mapped_column(String(16), nullable=False)

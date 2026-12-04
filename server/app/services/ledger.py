@@ -14,6 +14,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models import Member, Transaction
+from app.services.vending_stock import release_unit
 
 
 class LedgerError(Exception):
@@ -459,6 +460,7 @@ class LedgerService:
             if original.status not in {"PENDING_DISPENSE", "DISPENSE_FAILED"}:
                 raise LedgerError("Transaction is not pending dispense")
             original.status = "DISPENSE_FAILED"
+            release_unit(self.session, original)
             if not auto_refund:
                 return original
 

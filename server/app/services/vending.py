@@ -25,6 +25,7 @@ from app.services.payment import (
     _load_card_member,
     _require_active,
 )
+from app.services.vending_stock import consume_unit, reserve_unit
 
 logger = logging.getLogger(__name__)
 MEDIA_URL_PREFIX = "/api/v1/media/products"
@@ -70,7 +71,9 @@ def build_catalog(session: Session, device: DeviceAuthInfo) -> tuple[int, dict[s
                 "name": product.name if product else None,
                 "price": product.price if product else None,
                 "stock": slot.stock if slot else 0,
-                "is_active": bool(product and product.is_active and slot and slot.stock > 0),
+                "is_active": bool(
+                    product and product.is_active and slot and slot.stock - slot.reserved_stock > 0
+                ),
                 "image_hash": product.image_hash if product else None,
                 "image_sha256": product.image_sha256 if product else None,
                 "image_size": product.image_size if product else None,
@@ -102,7 +105,7 @@ def _slot_and_product(
     slot, product = row
     if not product.is_active:
         raise DomainError(code="PRODUCT_INACTIVE", status_code=422)
-    if slot.stock <= 0:
+    if slot.stock - slot.reserved_stock <= 0:
         raise DomainError(code="OUT_OF_STOCK", status_code=422)
     return slot, product
 
@@ -174,6 +177,9 @@ class VendingService:
                     raise DomainError(code="CARD_UNKNOWN", status_code=422)
                 # Re-check status inside the debit transaction (audit finding 4).
                 _require_active(current_card, current_member)
+                # Hold one unit atomically so two payments cannot take the last one (audit finding 6).
+                if not reserve_unit(session, slot.id):
+                    raise DomainError(code="OUT_OF_STOCK", status_code=422)
                 current_card.pin_fail_count = 0
                 assert_can_spend_online(session, member_id, product.price)
                 txn = self.ledger._debit_internal(
@@ -199,6 +205,7 @@ class VendingService:
                 )
                 # Stock is reduced only when the dispense succeeds (spec §9.4).
                 txn.status = "PENDING_DISPENSE"
+                txn.vending_reserved = True
                 response = _payment_response(txn, member_code)
             logger.info(
                 "vending_payment_pending txn_uuid=%s device_id=%s slot=%s",
@@ -254,7 +261,8 @@ class VendingService:
                             device.device_id,
                             slot_no,
                         )
-                    slot.stock = max(0, slot.stock - 1)
+                    consume_unit(session, current, slot.id)
+                    session.refresh(slot)
                     stock_after = slot.stock
                 current.status = "COMPLETED"
             return DispenseResultResponse(

@@ -278,3 +278,35 @@ def test_media_serves_product_image_and_blocks_traversal(vending):
         client.get("/api/v1/media/products/missing.jpg", headers=_headers(vending)).status_code
         == 404
     )
+
+
+@pytest.mark.parametrize(
+    ("target", "value", "code"),
+    [("card", "INACTIVE", "CARD_INACTIVE"), ("member", "SUSPENDED", "MEMBER_SUSPENDED")],
+)
+def test_status_change_between_pin_check_and_debit_is_rejected_vending(
+    vending, monkeypatch, target, value, code
+):
+    """Audit finding 4 (vending): a status change after the PIN check must stop the debit."""
+    import app.services.vending as vending_module
+    from sqlalchemy import update
+
+    original_check_pin = vending_module._check_pin
+
+    def change_status_after_pin(session, card_id, pin, pin_hash):
+        original_check_pin(session, card_id, pin, pin_hash)
+        if target == "card":
+            session.execute(update(Card).where(Card.id == card_id).values(status=value))
+        else:
+            member_id = session.scalar(select(Card.member_id).where(Card.id == card_id))
+            session.execute(update(Member).where(Member.id == member_id).values(status=value))
+        session.commit()
+
+    monkeypatch.setattr(vending_module, "_check_pin", change_status_after_pin)
+    stock_before = _stock(vending)
+    response = _pay(vending["client"], _headers(vending))
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == code
+    assert _stock(vending) == stock_before
+    with vending["factory"]() as session:
+        assert session.scalars(select(Transaction).where(Transaction.type == "PAYMENT")).all() == []

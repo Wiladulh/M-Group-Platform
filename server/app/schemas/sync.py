@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class SyncItem(BaseModel):
@@ -30,6 +30,14 @@ class SyncBatch(BaseModel):
 
     batch_uuid: str = Field(min_length=1, max_length=36)
     items: list[SyncItem] = Field(max_length=50)
+
+    @model_validator(mode="after")
+    def txn_uuids_must_be_unique(self):
+        """Reject the whole batch when one txn_uuid appears twice (audit finding 1)."""
+        ids = [item.txn_uuid for item in self.items]
+        if len(ids) != len(set(ids)):
+            raise ValueError("txn_uuid duplikat dalam satu batch")
+        return self
 
 
 class SyncItemResult(BaseModel):

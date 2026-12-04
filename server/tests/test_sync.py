@@ -521,3 +521,38 @@ def test_get_member_cache_since_version(sync_db):
         unchanged = get_member_cache(since=current, device=device, session=session)
         assert unchanged.entries == []
         assert unchanged.cache_version == current
+
+
+def test_batch_rejects_duplicate_txn_uuid_identical_payload():
+    from pydantic import ValidationError
+
+    item = SyncItem(txn_uuid="dup-1", uid="A1B2C3D4", price=1_000, offline_ts=1)
+    with pytest.raises(ValidationError, match="duplikat"):
+        SyncBatch(batch_uuid="dup-batch", items=[item, item.model_copy()])
+
+
+def test_batch_rejects_duplicate_txn_uuid_different_payload():
+    from pydantic import ValidationError
+
+    first = SyncItem(txn_uuid="dup-2", uid="A1B2C3D4", price=1_000, offline_ts=1)
+    second = SyncItem(txn_uuid="dup-2", uid="A1B2C3D4", price=9_000, offline_ts=2)
+    with pytest.raises(ValidationError, match="duplikat"):
+        SyncBatch(batch_uuid="dup-batch-2", items=[first, second])
+
+
+def test_results_follow_input_order_when_offline_ts_is_reversed(sync_db):
+    _, factory, device_id, _member_id, _ = sync_db
+    now = int(datetime.now(UTC).timestamp())
+    batch = SyncBatch(
+        batch_uuid="reversed-batch",
+        items=[
+            SyncItem(txn_uuid="rev-a", uid="A1B2C3D4", price=1_000, offline_ts=now - 1),
+            SyncItem(txn_uuid="rev-b", uid="A1B2C3D4", price=1_000, offline_ts=now - 3),
+            SyncItem(txn_uuid="rev-c", uid="A1B2C3D4", price=1_000, offline_ts=now - 2),
+        ],
+    )
+    with factory() as session:
+        device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+        response = SyncService(session).process_batch(device, batch)
+    assert [result.txn_uuid for result in response.results] == ["rev-a", "rev-b", "rev-c"]
+    assert response.accepted + response.rejected == response.total == 3

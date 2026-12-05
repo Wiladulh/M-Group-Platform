@@ -311,7 +311,7 @@ Cabang P14-b dan P14-c di remote belum pernah di-merge ke `main` dan belum terca
 - Bandit: 3 temuan LOW B105 ditandai `nosec` karena false positive. Bandit ditambahkan ke dev extras dan ke langkah CI (`.github/workflows/ci.yml`).
 - Tes baru: `tests/test_image_convert.py` (5 tes: kosong, lebih dari 5 MB, bukan gambar, format tidak diizinkan, PNG valid), `tests/test_background_loops_flag.py` (2 tes), dan 2 tes di `tests/test_config_guard.py`.
 - Diuji: ruff dan bandit bersih. Suite penuh lulus, coverage 90,03%.
-- Belum: `ResourceWarning: unclosed database` masih muncul (sekitar 25–31 per run). Sumbernya belum dilacak.
+- `ResourceWarning: unclosed database` (sebelumnya 25–31 per run) ditutup di P18-f, kecuali 1 warning yang hanya muncul saat beberapa tes berjalan bersama.
 - Keputusan pemilik: cek saldo hanya online. Ini menyimpang dari spec v1.3 §6.6, §8, dan Decision Log baris 1. Server sudah online-only (`POST /api/v1/balance-check`). Yang perlu direvisi adalah spec, dan firmware tidak boleh menyediakan cek saldo offline.
 
 ## P18-d — Remediasi audit ChatGPT (docs/audit-chatgpt.txt)
@@ -337,3 +337,32 @@ Belum dikerjakan dari audit:
 - Firmware-common: `CacheEntry` punya `pinVerifier` dan `pinSalt`. Keduanya ikut dalam persistensi (12 field per baris, CRC).
 - Firmware-common: `upsert` mempertahankan `localFailCount` entri yang sudah ada. Delta dari server tidak lagi bisa mereset kunci PIN lokal. Hitungan direset hanya jika verifier atau salt berubah. Tes native 230 cek, ASan dan UBSan bersih.
 - Belum: verifikasi PBKDF2 di perangkat (ESP32 port, lihat ASSUMPTIONS). Firmware belum bisa memverifikasi PIN offline.
+
+## Daftar tertunda (dicatat setelah P18)
+
+Audit ChatGPT sudah selesai. `docs/audit-chatgpt.txt` dikosongkan agar tidak menjadi duplikat pengecekan.
+
+Firmware:
+- Verifikasi PBKDF2 PIN di perangkat (SHA-256, HMAC, 20.000 iterasi).
+- Tolak pembayaran offline ketika `pinVerifier` kosong (spec 10.1).
+- Glue ESP32: NVS, adaptor HTTP, pemanggilan `applyRemovals` dan `restoreState` dari loop, state machine Cashier dan Vending, layar, NFC, keypad, portal provisioning, `platformio.ini`.
+- `force_disconnect` dan `cache.invalidate` di firmware. `WS_PROTOCOL.md` belum ditulis.
+
+Server dan WebUI:
+- Keputusan: apakah route pembayaran cashier boleh dipanggil dari perangkat vending.
+- Sinkronisasi offline belum mengurangi stok vending. `catalog.changed` via WS belum dikirim.
+- Antrean bermasalah: penolakan tanpa member (UID tidak dikenal) dan alert belum menyertakan antrean ini.
+- Tab Activity per perangkat, pencarian live HTMX, tampilan PIN "Terkunci" (saat ini hanya status `LOCKED`).
+- Sinkronisasi di perangkat: riwayat `pending_sync_log` dan perbandingan versi per perangkat.
+
+Pengujian dan infrastruktur:
+- Build Docker dan `docker compose up` (daemon Docker tidak tersedia di lingkungan saat ini).
+- Concurrency diuji pada konfigurasi produksi di lingkungan pengembangan, belum di mesin target.
+- `ResourceWarning` tersisa 1. Akarnya belum ditemukan.
+- Tes `test_shrinking_slots_is_blocked_while_slot_is_occupied` punya kegagalan intermiten yang belum direproduksi.
+- `SAWarning` `distinct()` di `app/routers/admin_settings.py:165`.
+- Tes otomatis untuk binding end-to-end dan reconnect WS.
+
+Spec dan dokumen:
+- Revisi spec v1.3 untuk keputusan cek saldo online-only.
+- Screenshot WebUI per menu, diagram Mermaid state machine, dan BOM.

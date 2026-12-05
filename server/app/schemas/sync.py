@@ -59,6 +59,11 @@ class CacheEntryDelta(BaseModel):
     entry_version: int
 
 
+class CacheRemoval(BaseModel):
+    uid: str
+    entry_version: int
+
+
 class SyncResponse(BaseModel):
     batch_uuid: str
     total: int
@@ -67,11 +72,9 @@ class SyncResponse(BaseModel):
     results: list[SyncItemResult]
     cache_version: int
     member_cache_delta: list[CacheEntryDelta]
-
-
-class CacheRemoval(BaseModel):
-    uid: str
-    entry_version: int
+    # Tombstones for cards of batch-affected members that must leave the device cache
+    # (audit finding 3). Deleting a UID the device does not hold is a no-op.
+    member_cache_removed: list[CacheRemoval] = Field(default_factory=list)
 
 
 class MemberCacheResponse(BaseModel):

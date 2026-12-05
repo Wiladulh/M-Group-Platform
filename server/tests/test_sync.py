@@ -652,3 +652,48 @@ def test_delta_tombstones_replaced_card_and_full_snapshot_has_none(sync_db):
     assert [item.uid for item in delta.removed] == ["A1B2C3D4"]
     assert snapshot.removed == []
     assert [item.uid for item in snapshot.entries] == ["0BAD0002"]
+
+
+def test_sync_response_tombstones_card_of_member_suspended_in_batch(sync_db):
+    _, factory, device_id, member_id, _ = sync_db
+    _seed_cached_member(factory, device_id)
+    from app.services.cache_version import bump_member_cache_version
+
+    with factory.begin() as session:
+        session.get(Member, member_id).status = "SUSPENDED"
+        bump_member_cache_version(session, member_id)
+    device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+    with factory() as session:
+        response = SyncService(session).process_batch(
+            device, _batch(txn_uuid="sync-tombstone-suspended", batch_uuid="batch-suspended")
+        )
+    assert response.results[0].reason == "MEMBER_SUSPENDED"
+    assert response.member_cache_delta == []
+    assert [item.uid for item in response.member_cache_removed] == ["A1B2C3D4"]
+    assert response.member_cache_removed[0].entry_version > 0
+
+
+def test_sync_response_tombstones_locked_card_in_batch(sync_db):
+    _, factory, device_id, member_id, _ = sync_db
+    _seed_cached_member(factory, device_id)
+    with factory.begin() as session:
+        card = session.scalar(select(Card).where(Card.member_id == member_id))
+        card.status = "LOCKED"
+    device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+    with factory() as session:
+        response = SyncService(session).process_batch(
+            device, _batch(txn_uuid="sync-tombstone-locked", batch_uuid="batch-locked")
+        )
+    assert response.member_cache_delta == []
+    assert [item.uid for item in response.member_cache_removed] == ["A1B2C3D4"]
+
+
+def test_sync_response_has_no_tombstone_for_active_cached_card(sync_db):
+    _, factory, device_id, _, _ = sync_db
+    device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+    with factory() as session:
+        response = SyncService(session).process_batch(
+            device, _batch(txn_uuid="sync-tombstone-none", batch_uuid="batch-none")
+        )
+    assert [entry.uid for entry in response.member_cache_delta] == ["A1B2C3D4"]
+    assert response.member_cache_removed == []

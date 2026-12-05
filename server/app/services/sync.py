@@ -19,12 +19,14 @@ from app.models import (
 )
 from app.schemas.sync import (
     CacheEntryDelta,
+    CacheRemoval,
     SyncBatch,
     SyncItem,
     SyncItemResult,
     SyncResponse,
 )
 from app.services.allowance import AllowanceService
+from app.services.cache_removals import batch_removals
 from app.services.cache_version import (
     bump_member_cache_version,
     get_member_cache_entry_version,
@@ -388,6 +390,9 @@ class SyncService:
             self.session.flush()
             cache_version = get_member_cache_version(self.session)
             delta = self._cache_delta(device.id, affected_members)
+            removed = batch_removals(
+                self.session, device.id, affected_members, {entry.uid for entry in delta}
+            )
             return SyncResponse(
                 batch_uuid=batch.batch_uuid,
                 total=len(batch.items),
@@ -396,4 +401,5 @@ class SyncService:
                 results=ordered_results,
                 cache_version=cache_version,
                 member_cache_delta=delta,
+                member_cache_removed=[CacheRemoval(**entry) for entry in removed],
             )

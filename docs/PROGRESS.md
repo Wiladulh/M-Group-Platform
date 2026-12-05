@@ -329,5 +329,11 @@ Belum dikerjakan dari audit:
 - Uji concurrency pada database target untuk temuan 4 dan 6: dikerjakan. `tests/test_concurrency_prod.py` memakai `app.db.make_engine`, yaitu konfigurasi engine produksi. Tes menemukan bahwa transaksi produksi masih deferred: status yang dibaca di dalam transaksi debit bisa berubah di antara pembacaan dan penulisan. Perbaikan: `BEGIN IMMEDIATE` di setiap transaksi SQLite (lihat ASSUMPTIONS).
 - Penerapan tombstone di firmware: `MemberCache::applyRemovals` (idempoten, entri yang lebih baru dari tombstone dipertahankan) dan `serializeState`/`restoreState` (versi dan entri disimpan bersama, dengan CRC per baris). Tes native 218 cek, ASan dan UBSan bersih. Glue ESP32 (NVS, HTTP, pemanggilan dari loop cashier/vending) belum ada.
 - `SyncResponse.member_cache_removed` memuat tombstone untuk kartu member yang disentuh batch (dikerjakan: `batch_removals` di `app/services/cache_removals.py`). Tes: `tests/test_sync.py`.
-- `pin_verifier`, `pin_salt`, dan `local_fail_count` belum ada di entri cache, padahal spec 10.1 mewajibkannya. Ini di luar audit, tetapi berdampak pada PIN offline.
+- `pin_verifier`, `pin_salt`, dan `local_fail_count` ada di entri cache server (sync dan GET member-cache) dan di `CacheEntry` firmware. Lihat P18-e. Verifikasi PBKDF2 di perangkat belum ada.
 
+## P18-e — Field PIN offline di entri cache (spec 10.1)
+
+- Server: `pin_verifier` dan `pin_salt` (hex dari `cards.offline_verifier` dan `offline_salt`) ada di entri sync delta dan GET member-cache. Keduanya `null` jika kartu belum punya verifier. `local_fail_count` dikirim `0` sebagai nilai awal. Tes: `tests/test_sync.py`.
+- Firmware-common: `CacheEntry` punya `pinVerifier` dan `pinSalt`. Keduanya ikut dalam persistensi (12 field per baris, CRC).
+- Firmware-common: `upsert` mempertahankan `localFailCount` entri yang sudah ada. Delta dari server tidak lagi bisa mereset kunci PIN lokal. Hitungan direset hanya jika verifier atau salt berubah. Tes native 230 cek, ASan dan UBSan bersih.
+- Belum: verifikasi PBKDF2 di perangkat (ESP32 port, lihat ASSUMPTIONS). Firmware belum bisa memverifikasi PIN offline.

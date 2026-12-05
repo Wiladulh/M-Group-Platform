@@ -697,3 +697,45 @@ def test_sync_response_has_no_tombstone_for_active_cached_card(sync_db):
         )
     assert [entry.uid for entry in response.member_cache_delta] == ["A1B2C3D4"]
     assert response.member_cache_removed == []
+
+
+def test_cache_entries_carry_offline_pin_fields(sync_db):
+    _, factory, device_id, member_id, _ = sync_db
+    with factory.begin() as session:
+        card = session.scalar(select(Card).where(Card.member_id == member_id))
+        card.offline_verifier = "ab" * 32
+        card.offline_salt = "cd" * 16
+    _seed_cached_member(factory, device_id)
+    from app.routers.sync import get_member_cache
+
+    device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+    with factory() as session:
+        snapshot = get_member_cache(since=0, device=device, session=session)
+    entry = snapshot.entries[0]
+    assert entry.pin_verifier == "ab" * 32
+    assert entry.pin_salt == "cd" * 16
+    assert entry.local_fail_count == 0
+
+
+def test_sync_delta_carries_offline_pin_fields_and_null_when_unset(sync_db):
+    _, factory, device_id, member_id, _ = sync_db
+    device = SimpleNamespace(id=device_id, device_id="CSH-001", type="cashier")
+    # No verifier yet: the entry must say so with null, not an empty string.
+    with factory() as session:
+        response = SyncService(session).process_batch(
+            device, _batch(txn_uuid="pin-field-none", batch_uuid="batch-pin-none")
+        )
+    assert response.member_cache_delta[0].pin_verifier is None
+    assert response.member_cache_delta[0].pin_salt is None
+    with factory.begin() as session:
+        card = session.scalar(select(Card).where(Card.member_id == member_id))
+        card.offline_verifier = "ef" * 32
+        card.offline_salt = "01" * 16
+    with factory() as session:
+        response = SyncService(session).process_batch(
+            device, _batch(txn_uuid="pin-field-set", batch_uuid="batch-pin-set")
+        )
+    entry = response.member_cache_delta[0]
+    assert entry.pin_verifier == "ef" * 32
+    assert entry.pin_salt == "01" * 16
+    assert entry.local_fail_count == 0

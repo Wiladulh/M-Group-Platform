@@ -17,6 +17,10 @@ struct CacheEntry {
   bool cardActive = false;
   uint32_t localFailCount = 0;
   uint64_t entryVersion = 0;
+  // Spec 10.1: PBKDF2 verifier and salt as hex. Empty when the card has none, and then offline
+  // PIN checks for this UID are refused.
+  std::string pinVerifier;
+  std::string pinSalt;
 };
 
 // Tombstone from a server delta (spec 10.1, audit finding 3): delete this UID unless the cached
@@ -34,6 +38,8 @@ class MemberCache {
   static constexpr uint32_t kLocalPinLimit = 3;
 
   // Adds or replaces an entry. Returns false when the cache is full and the UID is new.
+  // An existing entry keeps its localFailCount, so a delta cannot reset a local PIN lock. The
+  // count restarts only when the PIN verifier or salt changes, because the lock was for the old PIN.
   bool upsert(const CacheEntry& entry);
   bool remove(const std::string& uid);
   const CacheEntry* find(const std::string& uid) const;

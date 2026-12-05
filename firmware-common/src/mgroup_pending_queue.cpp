@@ -32,34 +32,6 @@ std::vector<std::string> split(const std::string& s, char sep) {
   return out;
 }
 
-bool parseInt(const std::string& s, int64_t& out) {
-  if (s.empty()) return false;
-  size_t i = 0;
-  bool negative = false;
-  if (s[0] == '-') {
-    negative = true;
-    i = 1;
-    if (s.size() == 1) return false;
-  }
-  // Accumulate the magnitude in unsigned space and stop before it exceeds the range.
-  const uint64_t limit = negative ? static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + 1
-                                  : static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
-  uint64_t magnitude = 0;
-  for (; i < s.size(); ++i) {
-    if (s[i] < '0' || s[i] > '9') return false;
-    const uint64_t digit = static_cast<uint64_t>(s[i] - '0');
-    if (magnitude > (limit - digit) / 10) return false;  // magnitude * 10 + digit would exceed limit
-    magnitude = magnitude * 10 + digit;
-  }
-  if (!negative) {
-    out = static_cast<int64_t>(magnitude);
-  } else if (magnitude == limit) {
-    out = std::numeric_limits<int64_t>::min();
-  } else {
-    out = -static_cast<int64_t>(magnitude);
-  }
-  return true;
-}
 
 // Largest slot number in spec 9 (Vending); 0 is used by manual Cashier payments.
 constexpr int64_t kMaxSlotNo = 16;
@@ -101,7 +73,7 @@ bool decodePendingLine(const std::string& line, PendingTxn& out) {
   int64_t price = 0;
   int64_t offlineTs = 0;
   int64_t slot = 0;
-  if (!parseInt(f[2], price) || !parseInt(f[3], offlineTs) || !parseInt(f[4], slot)) return false;
+  if (!parseInt64(f[2], price) || !parseInt64(f[3], offlineTs) || !parseInt64(f[4], slot)) return false;
   if (slot < std::numeric_limits<int32_t>::min() || slot > std::numeric_limits<int32_t>::max()) {
     return false;
   }

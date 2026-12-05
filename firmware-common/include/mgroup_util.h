@@ -17,4 +17,7 @@ uint32_t crc32(const std::string& data);
 // Eight lower-case hex digits.
 std::string toHex8(uint32_t value);
 
+// Strict decimal parse with optional '-'. Returns false on empty input, non-digits, or overflow.
+bool parseInt64(const std::string& s, int64_t& out);
+
 }  // namespace mgroup

@@ -19,6 +19,13 @@ struct CacheEntry {
   uint64_t entryVersion = 0;
 };
 
+// Tombstone from a server delta (spec 10.1, audit finding 3): delete this UID unless the cached
+// entry is newer than the tombstone.
+struct CacheRemoval {
+  std::string uid;
+  uint64_t entryVersion = 0;
+};
+
 class MemberCache {
  public:
   // Spec 10.1: at most 100 members per unit.
@@ -33,6 +40,17 @@ class MemberCache {
 
   // Applies WS cache.invalidate: removes the listed UIDs, or everything when all is true.
   void invalidate(const std::vector<std::string>& uids, bool all);
+
+  // Applies delta tombstones. Idempotent: an absent UID is a no-op, and a cached entry whose
+  // entryVersion is newer than the tombstone is kept. Returns how many entries were removed.
+  size_t applyRemovals(const std::vector<CacheRemoval>& removals);
+
+  // Persistence for the log. The version and all entries go into one set of lines, so a reboot
+  // never restores a version without its entries. Each line carries a CRC-32.
+  std::vector<std::string> serializeState() const;
+  // Replaces the whole cache. Any bad line rejects the state: the cache is cleared and the
+  // version is 0, so the next GET asks for a full snapshot (since=0). Returns false on rejection.
+  bool restoreState(const std::vector<std::string>& lines);
 
   // PIN bookkeeping. recordPinFailure returns true when this failure locks the entry.
   bool recordPinFailure(const std::string& uid);

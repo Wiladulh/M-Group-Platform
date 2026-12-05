@@ -327,7 +327,7 @@ Enam temuan sudah diverifikasi terhadap kode, lalu diperbaiki dalam PR terpisah.
 
 Belum dikerjakan dari audit:
 - Uji concurrency pada database target untuk temuan 4 dan 6: dikerjakan. `tests/test_concurrency_prod.py` memakai `app.db.make_engine`, yaitu konfigurasi engine produksi. Tes menemukan bahwa transaksi produksi masih deferred: status yang dibaca di dalam transaksi debit bisa berubah di antara pembacaan dan penulisan. Perbaikan: `BEGIN IMMEDIATE` di setiap transaksi SQLite (lihat ASSUMPTIONS).
-- Penerapan tombstone di firmware (DELETE idempoten, versi cache persisten).
+- Penerapan tombstone di firmware: `MemberCache::applyRemovals` (idempoten, entri yang lebih baru dari tombstone dipertahankan) dan `serializeState`/`restoreState` (versi dan entri disimpan bersama, dengan CRC per baris). Tes native 218 cek, ASan dan UBSan bersih. Glue ESP32 (NVS, HTTP, pemanggilan dari loop cashier/vending) belum ada.
 - `SyncResponse.member_cache_removed` memuat tombstone untuk kartu member yang disentuh batch (dikerjakan: `batch_removals` di `app/services/cache_removals.py`). Tes: `tests/test_sync.py`.
 - `pin_verifier`, `pin_salt`, dan `local_fail_count` belum ada di entri cache, padahal spec 10.1 mewajibkannya. Ini di luar audit, tetapi berdampak pada PIN offline.
 

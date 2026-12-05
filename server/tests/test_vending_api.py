@@ -107,6 +107,7 @@ def vending(tmp_path, monkeypatch):
         )
     with TestClient(app) as client:
         yield {"client": client, "factory": factory, "tokens": tokens}
+    engine.dispose()
     get_settings.cache_clear()
 
 

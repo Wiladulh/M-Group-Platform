@@ -3,6 +3,7 @@
 import sys
 from pathlib import Path
 
+import pytest
 from app.models import Base, Device, Product, VendingSlot
 from app.security.device_token import generate_device_token, hash_device_token
 from sqlalchemy import create_engine, select
@@ -14,10 +15,12 @@ sys.path.insert(0, str(TOOLS_DIR))
 import seed_data  # noqa: E402
 
 
-def _factory(tmp_path):
+@pytest.fixture
+def factory(tmp_path):
     engine = create_engine(f"sqlite:///{tmp_path / 'seed.db'}")
     Base.metadata.create_all(engine)
-    return sessionmaker(bind=engine, expire_on_commit=False)
+    yield sessionmaker(bind=engine, expire_on_commit=False)
+    engine.dispose()
 
 
 def _vending(factory, device_id, slot_count):
@@ -36,8 +39,7 @@ def _vending(factory, device_id, slot_count):
         )
 
 
-def test_seed_creates_products_and_slots_once(tmp_path):
-    factory = _factory(tmp_path)
+def test_seed_creates_products_and_slots_once(factory):
     _vending(factory, "VND-001", 5)
     _vending(factory, "VND-002", 5)
     assert seed_data.seed_products(factory) == 10
@@ -52,8 +54,7 @@ def test_seed_creates_products_and_slots_once(tmp_path):
         assert session.scalar(select(Product.id).where(Product.sku == "SKU-001")) is not None
 
 
-def test_each_vending_gets_distinct_products(tmp_path):
-    factory = _factory(tmp_path)
+def test_each_vending_gets_distinct_products(factory):
     _vending(factory, "VND-001", 5)
     _vending(factory, "VND-002", 5)
     seed_data.seed_products(factory)

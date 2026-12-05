@@ -171,6 +171,8 @@ The same `batch_uuid` from the same device returns the stored result as
 business payload returns the original balance; a changed payload returns
 `DUPLICATE_TXN_CONFLICT`. Item-level rejections do not fail the batch.
 
+Response tambahan: `member_cache_delta` memuat entri cache untuk member yang disentuh batch. `member_cache_removed` memuat tombstone `{uid, entry_version}` untuk setiap kartu member tersebut yang tidak ikut di `member_cache_delta`. Contohnya kartu yang member-nya disuspend, kartunya dikunci, atau diganti. Perangkat harus menghapus UID itu dari cache lokal. Menghapus UID yang tidak ada di cache adalah no-op. Respons untuk `DUPLICATE` batch selalu memakai `member_cache_delta` dan `member_cache_removed` kosong.
+
 ## GET /api/v1/device/member-cache?since={version}
 
 Returns changed member-cache entries for the authenticated device, limited to

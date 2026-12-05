@@ -276,6 +276,91 @@ static void testPendingQueueValidation() {
   CHECK(reloaded.spentLocal("UID1") == 5000);
 }
 
+static void testCacheTombstones() {
+  MemberCache cache;
+  CacheEntry a = entry("A");
+  a.entryVersion = 5;
+  CacheEntry b = entry("B");
+  b.entryVersion = 7;
+  CacheEntry c = entry("C");
+  c.entryVersion = 9;
+  CHECK(cache.upsert(a));
+  CHECK(cache.upsert(b));
+  CHECK(cache.upsert(c));
+
+  // A: tombstone version equals the entry version, so it is removed.
+  // B: the entry is newer than its tombstone (7 > 6), so it is kept.
+  // X: not cached, so it is a no-op.
+  const std::vector<CacheRemoval> tombstones = {{"A", 5}, {"B", 6}, {"X", 9}};
+  CHECK(cache.applyRemovals(tombstones) == 1);
+  CHECK(cache.find("A") == nullptr);
+  CHECK(cache.find("B") != nullptr);
+  CHECK(cache.size() == 2);
+
+  // Idempotent: a repeated delta changes nothing.
+  CHECK(cache.applyRemovals(tombstones) == 0);
+  CHECK(cache.size() == 2);
+
+  CHECK(cache.applyRemovals({{"C", 100}}) == 1);
+  CHECK(cache.find("C") == nullptr);
+  CHECK(cache.size() == 1);
+}
+
+static void testCacheStateRoundTrip() {
+  MemberCache source;
+  CacheEntry e = entry("UID-R");
+  e.name = "Ani|Budi\\x\nC";  // separator, backslash and newline inside a field
+  e.balanceSnapshot = -5;
+  e.snapshotTs = 1700000000;
+  e.offlineAllowance = 5000;
+  e.cardActive = false;
+  e.localFailCount = 2;
+  e.entryVersion = 42;
+  CHECK(source.upsert(e));
+  CHECK(source.upsert(entry("UID-2")));
+  source.setCacheVersion(42);
+
+  const auto lines = source.serializeState();
+  CHECK(lines.size() == 3);  // version line plus one line per entry
+
+  MemberCache restored;
+  CHECK(restored.restoreState(lines));
+  CHECK(restored.cacheVersion() == 42);
+  CHECK(restored.size() == 2);
+  const CacheEntry* r = restored.find("UID-R");
+  CHECK(r != nullptr);
+  if (r != nullptr) {
+    CHECK(r->name == e.name);
+    CHECK(r->memberCode == e.memberCode);
+    CHECK(r->balanceSnapshot == -5);
+    CHECK(r->snapshotTs == 1700000000);
+    CHECK(r->offlineAllowance == 5000);
+    CHECK(!r->cardActive);
+    CHECK(r->localFailCount == 2);
+    CHECK(r->entryVersion == 42);
+  }
+
+  // A flipped byte fails the CRC: the state is rejected and the cache starts empty at version 0,
+  // so the next GET asks for a full snapshot.
+  auto corrupt = lines;
+  corrupt[1][2] = 'V';
+  MemberCache broken;
+  broken.upsert(entry("STALE"));
+  broken.setCacheVersion(99);
+  CHECK(!broken.restoreState(corrupt));
+  CHECK(broken.size() == 0);
+  CHECK(broken.cacheVersion() == 0);
+
+  // Entries without the version line are rejected.
+  const std::vector<std::string> noVersion(lines.begin() + 1, lines.end());
+  CHECK(!broken.restoreState(noVersion));
+  CHECK(broken.size() == 0);
+  CHECK(broken.cacheVersion() == 0);
+
+  CHECK(!broken.restoreState({}));
+  CHECK(broken.cacheVersion() == 0);
+}
+
 int main() {
   testMac();
   testUtil();
@@ -283,6 +368,8 @@ int main() {
   testMemberCache();
   testPendingQueue();
   testPendingQueueValidation();
+  testCacheTombstones();
+  testCacheStateRoundTrip();
   std::printf("%d checks, %d failures\n", checks, failures);
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

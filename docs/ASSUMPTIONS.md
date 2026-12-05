@@ -30,6 +30,7 @@
 
 ## P4 — Ledger dan Allowance MVP
 - SQLite concurrency test memakai file-backed database, WAL, busy_timeout 30000, dan BEGIN IMMEDIATE untuk menghindari deferred read-to-write lock upgrade.
+- Engine produksi juga memakai BEGIN IMMEDIATE (`app/db.py`, `make_engine`). Tanpa ini, status member dibaca di luar kunci tulis, sehingga perubahan status yang ter-commit di antara pembacaan dan debit tidak terdeteksi (audit temuan 4). Tradeoff: setiap transaksi, termasuk GET, mengambil kunci tulis saat mulai. Pada skala perangkat ini, dampaknya kecil. Tes: `tests/test_concurrency_prod.py`.
 - Denominator allowance MVP diproksikan sebagai jumlah device ACTIVE dengan config_json.offline_enabled=true; P9 menggantinya dengan cache membership aktual.
 - N=0 menghasilkan mapping kosong; tidak ada pembagian nol atau allowance fiktif.
 - Perubahan saldo menghitung ulang allowance dalam transaksi ledger yang sama.

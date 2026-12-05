@@ -38,11 +38,19 @@ def admin_db(tmp_path):
     with factory() as session:
         member_id = session.scalar(select(Member.id))
     yield engine, factory, member_id
+    # Close sessions from create_service before disposing the engine, or their connections leak.
+    while _OPENED_SESSIONS:
+        _OPENED_SESSIONS.pop().close()
     engine.dispose()
 
 
+_OPENED_SESSIONS: list = []
+
+
 def create_service(factory):
-    return AdminTopupService(factory())
+    session = factory()
+    _OPENED_SESSIONS.append(session)
+    return AdminTopupService(session)
 
 
 def test_admin_topup_success(admin_db):

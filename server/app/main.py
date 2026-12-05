@@ -55,24 +55,27 @@ async def lifespan(application: FastAPI):
 
     connection = engine.connect()
     application.state.database_connection = connection
-    await broadcast_bus.start()
-    background_tasks = []
-    if get_settings().background_loops_enabled:
-        background_tasks = [
-            asyncio.create_task(bind_expiry_loop(application)),
-            asyncio.create_task(offline_monitor_loop(application)),
-            asyncio.create_task(pending_dispense_monitor_loop(application)),
-            asyncio.create_task(admin_session_monitor_loop(application)),
-        ]
+    background_tasks: list = []
     try:
+        await broadcast_bus.start()
+        if get_settings().background_loops_enabled:
+            background_tasks = [
+                asyncio.create_task(bind_expiry_loop(application)),
+                asyncio.create_task(offline_monitor_loop(application)),
+                asyncio.create_task(pending_dispense_monitor_loop(application)),
+                asyncio.create_task(admin_session_monitor_loop(application)),
+            ]
         yield
     finally:
-        for task in background_tasks:
-            task.cancel()
-        await asyncio.gather(*background_tasks, return_exceptions=True)
-        await broadcast_bus.stop()
-        connection.close()
-        engine.dispose()
+        # Each step below runs even if an earlier one fails, so the connection never leaks.
+        try:
+            for task in background_tasks:
+                task.cancel()
+            await asyncio.gather(*background_tasks, return_exceptions=True)
+            await broadcast_bus.stop()
+        finally:
+            connection.close()
+            engine.dispose()
 
 
 app = FastAPI(

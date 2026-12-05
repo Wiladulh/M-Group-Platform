@@ -85,6 +85,9 @@ def get_member_cache(
                 "offline_allowance": allowance.amount,
                 "card_status": card.status,
                 "entry_version": entry_version,
+                "pin_verifier": card.offline_verifier,
+                "pin_salt": card.offline_salt,
+                "local_fail_count": 0,
             }
         )
     # A full snapshot (since=0) starts from an empty device cache, so it has no tombstones.

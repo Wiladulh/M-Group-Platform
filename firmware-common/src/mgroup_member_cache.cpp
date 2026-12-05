@@ -16,7 +16,11 @@ CacheEntry* MemberCache::findMutable(const std::string& uid) {
 
 bool MemberCache::upsert(const CacheEntry& entry) {
   if (CacheEntry* existing = findMutable(entry.uid)) {
+    const bool sameCredential =
+        existing->pinVerifier == entry.pinVerifier && existing->pinSalt == entry.pinSalt;
+    const uint32_t keptFails = sameCredential ? existing->localFailCount : entry.localFailCount;
     *existing = entry;
+    existing->localFailCount = keptFails;
     return true;
   }
   if (entries_.size() >= kCapacity) return false;
@@ -132,7 +136,7 @@ bool parseUint64(const std::string& s, uint64_t& out) {
   return true;
 }
 
-// Payload of a state line: "E|uid|memberCode|name|balance|snapshotTs|allowance|active|fails|version"
+// Payload of a state line: "E|uid|memberCode|name|balance|snapshotTs|allowance|active|fails|version|verifier|salt"
 // or "V|version". The line is payload + "|" + crc32 hex.
 std::string withCrc(const std::string& payload) {
   return payload + "|" + toHex8(crc32(payload));
@@ -173,6 +177,8 @@ std::vector<std::string> MemberCache::serializeState() const {
         e.cardActive ? "1" : "0",
         std::to_string(e.localFailCount),
         std::to_string(e.entryVersion),
+        escapeField(e.pinVerifier),
+        escapeField(e.pinSalt),
     };
     for (const auto& f : fields) payload += "|" + f;
     lines.push_back(withCrc(payload));
@@ -197,7 +203,7 @@ bool MemberCache::restoreState(const std::vector<std::string>& lines) {
       haveVersion = true;
       continue;
     }
-    if (f[0] != "E" || f.size() != 10 || !haveVersion) return false;
+    if (f[0] != "E" || f.size() != 12 || !haveVersion) return false;
     CacheEntry e;
     int64_t balance = 0;
     int64_t snapshotTs = 0;
@@ -207,7 +213,8 @@ bool MemberCache::restoreState(const std::vector<std::string>& lines) {
         !unescapeField(f[3], e.name) || !parseInt64(f[4], balance) ||
         !parseInt64(f[5], snapshotTs) || !parseInt64(f[6], allowance) ||
         (f[7] != "0" && f[7] != "1") || !parseUint64(f[8], fails) ||
-        !parseUint64(f[9], e.entryVersion) || fails > UINT32_MAX) {
+        !parseUint64(f[9], e.entryVersion) || !unescapeField(f[10], e.pinVerifier) ||
+        !unescapeField(f[11], e.pinSalt) || fails > UINT32_MAX) {
       return false;
     }
     e.balanceSnapshot = balance;

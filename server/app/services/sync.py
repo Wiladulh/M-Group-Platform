@@ -121,6 +121,9 @@ class SyncService:
                     entry_version=get_member_cache_entry_version(
                         self.session, member.id, device_id
                     ),
+                    pin_verifier=card.offline_verifier,
+                    pin_salt=card.offline_salt,
+                    local_fail_count=0,
                 )
             )
         return delta

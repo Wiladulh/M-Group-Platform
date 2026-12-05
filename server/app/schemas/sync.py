@@ -57,6 +57,13 @@ class CacheEntryDelta(BaseModel):
     offline_allowance: int
     card_status: str
     entry_version: int
+    # Spec 10.1. pin_verifier/pin_salt are hex strings (PBKDF2, 20000 iterations). Null when the
+    # card has no offline verifier yet, and the device must then refuse offline PIN checks.
+    pin_verifier: str | None = None
+    pin_salt: str | None = None
+    # Device-owned counter. The server always sends 0 as the baseline. The device keeps its own
+    # count when it applies a later delta (see MemberCache::upsert).
+    local_fail_count: int = 0
 
 
 class CacheRemoval(BaseModel):

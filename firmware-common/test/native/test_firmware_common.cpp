@@ -316,6 +316,8 @@ static void testCacheStateRoundTrip() {
   e.cardActive = false;
   e.localFailCount = 2;
   e.entryVersion = 42;
+  e.pinVerifier = "ab12cd34";
+  e.pinSalt = "0123456789abcdef";
   CHECK(source.upsert(e));
   CHECK(source.upsert(entry("UID-2")));
   source.setCacheVersion(42);
@@ -338,6 +340,8 @@ static void testCacheStateRoundTrip() {
     CHECK(!r->cardActive);
     CHECK(r->localFailCount == 2);
     CHECK(r->entryVersion == 42);
+    CHECK(r->pinVerifier == "ab12cd34");
+    CHECK(r->pinSalt == "0123456789abcdef");
   }
 
   // A flipped byte fails the CRC: the state is rejected and the cache starts empty at version 0,
@@ -361,6 +365,29 @@ static void testCacheStateRoundTrip() {
   CHECK(broken.cacheVersion() == 0);
 }
 
+static void testCacheUpsertKeepsLocalPinLock() {
+  MemberCache cache;
+  CacheEntry e = entry("LOCK");
+  e.pinVerifier = "verifier-1";
+  e.pinSalt = "salt-1";
+  CHECK(cache.upsert(e));
+  CHECK(!cache.recordPinFailure("LOCK"));
+  CHECK(!cache.recordPinFailure("LOCK"));
+  CHECK(cache.recordPinFailure("LOCK"));
+  CHECK(cache.isPinLocked("LOCK"));
+
+  // A delta for the same card carries localFailCount 0 and must not clear the lock.
+  CHECK(cache.upsert(e));
+  CHECK(cache.isPinLocked("LOCK"));
+
+  // A new PIN verifier means the lock applied to the old PIN, so the count restarts.
+  CacheEntry rotated = e;
+  rotated.pinVerifier = "verifier-2";
+  CHECK(cache.upsert(rotated));
+  CHECK(!cache.isPinLocked("LOCK"));
+  CHECK(cache.find("LOCK")->pinVerifier == "verifier-2");
+}
+
 int main() {
   testMac();
   testUtil();
@@ -370,6 +397,7 @@ int main() {
   testPendingQueueValidation();
   testCacheTombstones();
   testCacheStateRoundTrip();
+  testCacheUpsertKeepsLocalPinLock();
   std::printf("%d checks, %d failures\n", checks, failures);
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

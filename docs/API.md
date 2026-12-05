@@ -196,10 +196,15 @@ locked card) and members that dropped out of the top-100 selection. A full snaps
     "snapshot_ts": "2026-11-08T02:00:00Z",
     "offline_allowance": 10000,
     "card_status": "ACTIVE",
-    "entry_version": 12
+    "entry_version": 12,
+    "pin_verifier": "<hex PBKDF2 verifier, or null>",
+    "pin_salt": "<hex salt, or null>",
+    "local_fail_count": 0
   }]
 }
 ```
+
+`pin_verifier` dan `pin_salt` (spec 10.1) dipakai perangkat untuk verifikasi PIN offline. Keduanya `null` jika kartu belum punya verifier, dan perangkat wajib menolak pembayaran offline untuk kartu itu. `local_fail_count` selalu `0` dari server. Perangkat menyimpan hitungannya sendiri, dan hitungan itu tidak direset oleh delta berikutnya kecuali verifier PIN berubah.
 
 Both endpoints require `Authorization: Bearer <device_token>` and
 `X-Device-Id`. Batch size over 50 returns HTTP 400 `VALIDATION_ERROR`.

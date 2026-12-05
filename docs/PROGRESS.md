@@ -326,7 +326,7 @@ Enam temuan sudah diverifikasi terhadap kode, lalu diperbaiki dalam PR terpisah.
 - Temuan 6 (PR #49): reservasi stok vending dengan migrasi 0010. Stok tetap berkurang saat dispense berhasil (spec 9.4).
 
 Belum dikerjakan dari audit:
-- Uji concurrency pada database target untuk temuan 4 dan 6. Tes saat ini berurutan.
+- Uji concurrency pada database target untuk temuan 4 dan 6: dikerjakan. `tests/test_concurrency_prod.py` memakai `app.db.make_engine`, yaitu konfigurasi engine produksi. Tes menemukan bahwa transaksi produksi masih deferred: status yang dibaca di dalam transaksi debit bisa berubah di antara pembacaan dan penulisan. Perbaikan: `BEGIN IMMEDIATE` di setiap transaksi SQLite (lihat ASSUMPTIONS).
 - Penerapan tombstone di firmware (DELETE idempoten, versi cache persisten).
 - `SyncResponse.member_cache_delta` belum memuat tombstone.
 - `pin_verifier`, `pin_salt`, dan `local_fail_count` belum ada di entri cache, padahal spec 10.1 mewajibkannya. Ini di luar audit, tetapi berdampak pada PIN offline.

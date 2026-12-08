@@ -1,9 +1,6 @@
 name: Server Resource Limit Test
 
 on:
-  push:
-    branches:
-      - test/server-resource-2core-250mb-1gb
   pull_request:
     branches:
       - feature/cashier-operator-topup

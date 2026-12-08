@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 #include <algorithm>
 #include <cstring>
+#include <cstdio>
 #include <ctime>
 #include <utility>
 
@@ -245,54 +246,134 @@ bool CashierApi::getOfflineSettings(mgroup::OfflineSettings& settings) {
 }
 
 bool CashierApi::refreshMemberCache(mgroup::MemberCache& cache) {
-  int statusCode = 0;
-  String responseBody;
-  if (!request("GET", "/api/v1/device/member-cache?since=0", "", statusCode, responseBody) ||
-      statusCode != 200) return false;
+  auto fetchCache = [&](uint64_t since, JsonDocument& document) {
+    int statusCode = 0;
+    String responseBody;
+    const String path = "/api/v1/device/member-cache?since=" + String(static_cast<unsigned long long>(since));
+    if (!request("GET", path, "", statusCode, responseBody) || statusCode != 200) return false;
+    if (deserializeJson(document, responseBody) ||
+        !document["cache_version"].is<uint64_t>() ||
+        !document["entries"].is<JsonArray>() ||
+        !document["removed"].is<JsonArray>()) return false;
+    return true;
+  };
 
+  uint64_t requestedSince = cache.cacheVersion();
   JsonDocument document;
-  if (deserializeJson(document, responseBody) ||
-      !document["cache_version"].is<uint64_t>() ||
-      !document["entries"].is<JsonArray>()) return false;
+  if (!fetchCache(requestedSince, document)) return false;
+  uint64_t serverVersion = document["cache_version"].as<uint64_t>();
+  bool fullRefresh = requestedSince == 0;
+  if (serverVersion < requestedSince) {
+    requestedSince = 0;
+    document.clear();
+    if (!fetchCache(0, document)) return false;
+    serverVersion = document["cache_version"].as<uint64_t>();
+    fullRefresh = true;
+  }
+
   JsonArrayConst entries = document["entries"].as<JsonArrayConst>();
+  JsonArrayConst removed = document["removed"].as<JsonArrayConst>();
   if (entries.size() > mgroup::MemberCache::kCapacity) return false;
 
-  mgroup::MemberCache refreshed;
-  const time_t now = time(nullptr);
+  auto parseSnapshotTime = [](const char* value, int64_t& output) {
+    int year = 0;
+    int month = 0;
+    int day = 0;
+    int hour = 0;
+    int minute = 0;
+    int second = 0;
+    if (value == nullptr ||
+        std::sscanf(value, "%4d-%2d-%2dT%2d:%2d:%2d", &year, &month, &day,
+                    &hour, &minute, &second) != 6 ||
+        month < 1 || month > 12 || day < 1 || day > 31 ||
+        hour < 0 || hour > 23 || minute < 0 || minute > 59 ||
+        second < 0 || second > 59) return false;
+
+    year -= month <= 2;
+    const int era = (year >= 0 ? year : year - 399) / 400;
+    const unsigned yearOfEra = static_cast<unsigned>(year - era * 400);
+    const unsigned adjustedMonth = static_cast<unsigned>(month + (month > 2 ? -3 : 9));
+    const unsigned dayOfYear = (153 * adjustedMonth + 2) / 5 + static_cast<unsigned>(day - 1);
+    const unsigned dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear;
+    const int64_t days = static_cast<int64_t>(era) * 146097 + dayOfEra - 719468;
+    output = days * 86400 + hour * 3600 + minute * 60 + second;
+    return output > 0;
+  };
+
+  std::vector<mgroup::CacheEntry> decoded;
+  decoded.reserve(entries.size());
   for (JsonVariantConst value : entries) {
+    const bool verifierString = value["pin_verifier"].is<const char*>();
+    const bool verifierNull = value["pin_verifier"].isNull();
+    const bool saltString = value["pin_salt"].is<const char*>();
+    const bool saltNull = value["pin_salt"].isNull();
     if (!value["uid"].is<const char*>() ||
         !value["member_code"].is<const char*>() ||
         !value["name"].is<const char*>() ||
         !value["balance_snapshot"].is<int64_t>() ||
         !value["offline_allowance"].is<int64_t>() ||
-        !value["pin_verifier"].is<const char*>() ||
-        !value["pin_salt"].is<const char*>() ||
+        !(verifierString || verifierNull) || !(saltString || saltNull) ||
         !value["local_fail_count"].is<uint32_t>() ||
         !value["entry_version"].is<uint64_t>() ||
+        !value["snapshot_ts"].is<const char*>() ||
         !value["card_status"].is<const char*>()) return false;
 
     const String cardStatus = value["card_status"].as<String>();
-    if (cardStatus != "ACTIVE") continue;
+    if (cardStatus != "ACTIVE" && cardStatus != "INACTIVE") return false;
+
     mgroup::CacheEntry entry;
     entry.uid = value["uid"].as<std::string>();
     entry.memberCode = value["member_code"].as<std::string>();
     entry.name = value["name"].as<std::string>();
+    entry.pinVerifier = verifierString ? value["pin_verifier"].as<std::string>() : "";
+    entry.pinSalt = saltString ? value["pin_salt"].as<std::string>() : "";
     entry.balanceSnapshot = value["balance_snapshot"].as<int64_t>();
     entry.offlineAllowance = value["offline_allowance"].as<int64_t>();
-    entry.pinVerifier = value["pin_verifier"].as<std::string>();
-    entry.pinSalt = value["pin_salt"].as<std::string>();
     entry.localFailCount = value["local_fail_count"].as<uint32_t>();
     entry.entryVersion = value["entry_version"].as<uint64_t>();
-    entry.cardActive = true;
-    entry.snapshotTs = now >= 1700000000 ? static_cast<int64_t>(now) : 0;
-    if (entry.uid.empty() || entry.uid.size() > 32 ||
+    entry.cardActive = cardStatus == "ACTIVE";
+    if (!parseSnapshotTime(value["snapshot_ts"].as<const char*>(), entry.snapshotTs)) return false;
+
+    const bool noVerifier = entry.pinVerifier.empty() && entry.pinSalt.empty();
+    const bool validVerifier = entry.pinVerifier.size() == 64 && entry.pinSalt.size() == 32;
+    if (entry.uid.empty() || entry.uid.size() > 32 || entry.memberCode.empty() ||
+        entry.name.empty() || (!noVerifier && !validVerifier) ||
         entry.balanceSnapshot < 0 || entry.offlineAllowance < 0 ||
-        entry.pinVerifier.size() != 64 || entry.pinSalt.size() != 32 ||
-        entry.localFailCount >= mgroup::MemberCache::kLocalPinLimit ||
-        !refreshed.upsert(entry)) return false;
+        entry.localFailCount >= mgroup::MemberCache::kLocalPinLimit) return false;
+    decoded.push_back(std::move(entry));
   }
-  refreshed.setCacheVersion(document["cache_version"].as<uint64_t>());
-  cache = refreshed;
+
+  std::vector<std::pair<std::string, uint64_t>> tombstones;
+  tombstones.reserve(removed.size());
+  for (JsonVariantConst value : removed) {
+    if (!value["uid"].is<const char*>() || !value["entry_version"].is<uint64_t>()) {
+      return false;
+    }
+    tombstones.emplace_back(value["uid"].as<std::string>(),
+                            value["entry_version"].as<uint64_t>());
+  }
+
+  if (fullRefresh) {
+    std::vector<std::string> staleUids;
+    for (const auto& current : cache.entries()) {
+      const auto found = std::find_if(decoded.begin(), decoded.end(), [&](const auto& entry) {
+        return entry.uid == current.uid;
+      });
+      if (found == decoded.end()) staleUids.push_back(current.uid);
+    }
+    for (const auto& uid : staleUids) cache.remove(uid);
+  }
+
+  for (const auto& entry : decoded) {
+    if (!cache.upsert(entry)) return false;
+  }
+  for (const auto& tombstone : tombstones) {
+    const mgroup::CacheEntry* current = cache.find(tombstone.first);
+    if (current != nullptr && current->entryVersion <= tombstone.second) {
+      cache.remove(tombstone.first);
+    }
+  }
+  cache.setCacheVersion(serverVersion);
   return true;
 }
 

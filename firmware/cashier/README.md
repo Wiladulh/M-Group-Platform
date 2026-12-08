@@ -39,7 +39,7 @@ Semua REST request memakai `Authorization: Bearer <device_token>` dan `X-Device-
 
 `cashier_4mb_ota.csv` menyediakan dua slot OTA masing-masing 1.5625 MiB, LittleFS 768 KiB, NVS, dan coredump. Firmware hasil build saat ini sekitar 1.45 MB, sehingga masih memiliki ruang pengembangan sekitar 185 KiB per slot. Layout ini mensyaratkan flash 4 MB.
 
-Perubahan dari partition table default memindahkan awal LittleFS. Pada perangkat yang pernah menyimpan antrean/cache di layout lama, data LittleFS lama tidak dimigrasikan otomatis. Jangan flash ulang perangkat yang memiliki transaksi offline tertunda sebelum data antrean diamankan. Partisi NVS tetap di offset dan ukuran yang sama.
+Perubahan dari partition table default memindahkan awal LittleFS. Data antrean/cache pada layout lama tidak dimigrasikan. Pada NVS yang benar-benar baru, firmware boleh memformat LittleFS saat mount pertama gagal. Jika NVS lama masih berisi konfigurasi, firmware tidak memformat otomatis dan menonaktifkan storage agar antrean tidak terhapus diam-diam. Sebelum migrasi perangkat lama, sinkronkan/backup antrean lalu lakukan full flash erase; provisioning perlu diulang. Partisi NVS tetap di offset dan ukuran yang sama.
 
 ## Build dan tes
 

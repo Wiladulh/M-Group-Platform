@@ -41,6 +41,8 @@ void CashierWebSocket::begin(const String& baseUrl, const String& deviceId,
   deviceId_ = deviceId;
   deviceToken_ = deviceToken;
   hardwareMac_ = WiFi.macAddress();
+  hardwareMac_.replace(":", "");
+  hardwareMac_.replace("-", "");
   hardwareMac_.toUpperCase();
   handler_ = std::move(handler);
 

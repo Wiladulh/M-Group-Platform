@@ -216,6 +216,8 @@ void submitTopup() {
   pinBuffer = "";
   operatorPinBuffer = "";
   if (ok) {
+    memberCache.recordPinSuccess(currentUid.c_str());
+    if (memberCacheStorageReady) memberCacheStorage.save(memberCache);
     preferences.remove("pending_topup_uuid");
     preferences.remove("pending_topup_started");
     pendingTopupUnresolved = false;
@@ -475,6 +477,8 @@ void submitBalancePin() {
   const bool ok = api.balanceCheck(currentUid, pinBuffer, timestamp, memberName, balance, errorCode);
   pinBuffer = "";
   if (ok) {
+    memberCache.recordPinSuccess(currentUid.c_str());
+    if (memberCacheStorageReady) memberCacheStorage.save(memberCache);
     show(memberName, "Saldo Rp " + String(balance));
   } else {
     show("CEK SALDO GAGAL", errorCode);

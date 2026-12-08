@@ -39,16 +39,6 @@ PARAMETERS: tuple[Param, ...] = (
     Param("offline_card_cap", "Batas offline per kartu", 50_000, 1_000, 10_000_000, unit="Rp"),
     Param("offline_max_window_h", "Jendela offline maksimal", 24, 1, 168, unit="jam"),
     Param("offline_queue_max", "Antrean offline maksimal", 500, 10, 5_000, unit="transaksi"),
-    Param(
-        "topup_min",
-        "Top-up minimum",
-        5_000,
-        1_000,
-        1_000_000,
-        unit="Rp",
-        help="Kelipatan Rp 1.000 dan tidak boleh melebihi top-up maksimum.",
-    ),
-    Param("topup_max", "Top-up maksimum", 1_000_000, 1_000, 100_000_000, unit="Rp"),
     Param("device_offline_alert_s", "Alarm perangkat offline", 120, 30, 3_600, unit="detik"),
     Param("session_idle_min", "Idle sesi admin", 1_440, 5, 10_080, unit="menit"),
 )
@@ -79,10 +69,6 @@ def _parse(param: Param, raw: str | None):
 def validate(raw: dict[str, str | None]) -> dict[str, object]:
     """Parse every field, then check cross-field rules. Raises ParameterError with the first problem."""
     values = {p.key: _parse(p, raw.get(p.key)) for p in PARAMETERS}
-    if values["topup_min"] % 1_000 != 0:
-        raise ParameterError("Top-up minimum harus kelipatan Rp 1.000")
-    if values["topup_min"] > values["topup_max"]:
-        raise ParameterError("Top-up minimum tidak boleh lebih besar dari maksimum")
     if values["offline_txn_max"] > values["offline_card_cap"]:
         raise ParameterError("Maks. nominal transaksi offline tidak boleh melebihi batas per kartu")
     return values

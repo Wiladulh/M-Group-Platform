@@ -1,4 +1,4 @@
-# M-GROUP PLATFORM: ABSOLUTE SPECIFICATION v1.4
+# M-GROUP PLATFORM: ABSOLUTE SPECIFICATION v1.5
 
 > Revisi v1.4: cek saldo hanya online (keputusan pemilik, lihat `docs/ASSUMPTIONS.md`, P18-c). Bagian yang berubah: 6.6, 8, dan 17 baris 1. Semua bagian lain tetap sama dengan v1.3.
 
@@ -160,7 +160,7 @@ One firmware, mode in `config.json` (LittleFS), changed via setup portal:
 - Cashier cache = 100 members with most transactions on that Cashier (rule 10.1).
 
 ### 6.7 Top-up (Cashier manual, ONLINE)
-`C` -> **operator code** (number, `#`) -> operator PIN 6 digits (shown as `*`) -> amount (multiple of 1,000, min `topup_min` 5,000, max `topup_max` 1,000,000) -> tap card -> member PIN -> server records `TOPUP` (CREDIT) and `topup_requests` row (`source=CASHIER`), `performed_by` = operator.
+`C` -> **operator code** (number, `#`) -> operator PIN 6 digits (shown as `*`) -> amount (positive integer, multiple of 1,000, no min or max limit) -> tap card -> member PIN -> server records `TOPUP` (CREDIT) and `topup_requests` row (`source=CASHIER`), `performed_by` = operator.
 - Server validates: operator active and bound to this Cashier (Section 14.10). Five wrong operator PINs -> operator locked 15 minutes (`OPERATOR_LOCKED`).
 - Cashier with no bound operator shows `Belum ada operator` when `C` is pressed.
 
@@ -237,7 +237,7 @@ GPIO33-37 used by PSRAM, GPIO19/20 USB: DO NOT USE. All pins in `include/pins_ve
 `nvs 24KB`, `otadata 8KB`, `app0 3MB`, `app1 3MB`, `littlefs ~9.5MB`. Contains `/config.json`, `/catalog.json`, `/img/<product_id>_<hash8>.jpg`, `/cache/members.bin`, `/queue/pending.log`.
 
 ### 9.4 Catalog & Images
-- `GET /api/v1/vending/catalog?since=<version>` -> `{version, slot_count, slots:[{slot_no, product_id, name, price, stock, is_active, image_hash, image_sha256, image_size, image_url, servo_type, home_deg, dispense_deg, hold_ms, run_ms}]}`; 304 if unchanged.
+- `GET /api/v1/vending/catalog?since=<version>` -> `{version, slot_count, slots:[{slot_no, product_id, name, price, stock, is_active, product_active, stock_available, image_hash, image_sha256, image_size, image_url, servo_type, home_deg, dispense_deg, hold_ms, run_ms}]}`; 304 if unchanged.
 - Images: server converts uploads to JPEG 160x160 (center crop), quality 80, max 20KB, filename contains 8-char sha256. Vending only downloads images whose hash is missing and deletes orphan images. Download goes to `.part` file, verified for size and full SHA-256, then atomic rename; on failure `.part` deleted, old image NOT touched, retry with 5 sec to 5 min backoff; LittleFS space checked (remaining >= size + 64KB, otherwise delete orphans, still insufficient -> report `LITTLEFS_FULL`). Status reported via heartbeat. Full flow in Section 14.11.
 - Catalog sync every 60 sec when online + on WS `catalog.changed`. Atomic update (temp file then rename).
 - Server stock reduced when transaction `COMPLETED` (online or sync). Vending also reduces local stock on dispense. Server stock wins on sync; stock must not go negative; slot with stock 0 shows `HABIS`.
@@ -248,7 +248,7 @@ GPIO33-37 used by PSRAM, GPIO19/20 USB: DO NOT USE. All pins in `include/pins_ve
    One transaction is for ONE product only. No cart or multi-product purchase in v1.3.
 3. Tap card -> 4-digit PIN.
 4. ONLINE: POST `/api/v1/vending/payments`. Server debits atomically and creates `PENDING_DISPENSE` transaction; device dispenses then POST `/vending/payments/{txn_uuid}/dispense-result`. `ok` -> `COMPLETED`, stock reduced. `failed` -> automatic full REFUND, original status `DISPENSE_FAILED`.
-5. Reset/power loss during `PENDING_DISPENSE`: on boot device reads `/queue/state.json` and reports `unknown`; server auto-REFUNDs `PENDING_DISPENSE` transactions older than 2 minutes without result.
+5. Reset/power loss during `PENDING_DISPENSE`: on boot device reads `/queue/state.json` and reports `unknown` through `POST /device/sync` (`dispense_result: "unknown"`, which keeps status `PENDING_DISPENSE`); server auto-REFUNDs `PENDING_DISPENSE` transactions older than 2 minutes without result.
 6. OFFLINE: Section 10.
 
 ### 9.6 Screen & Security
@@ -303,7 +303,7 @@ Offline unit does not know new blocks. Therefore primary strategy is PREVENTING 
 Each offline wrong PIN recorded (`pin_fail_events`) and sent at sync; server increments `pin_fail_count` and locks card when total reaches 3.
 
 ### 10.7 Settings (`settings` table, per-device override via `config_json`)
-`offline_hold_mode=soft`, `offline_txn_max=30000`, `offline_card_cap=50000`, `offline_max_window_h=24`, `offline_queue_max=500`, `topup_min=5000`, `topup_max=1000000`, `device_offline_alert_s=120`, `session_idle_min=1440`.
+`offline_hold_mode=soft`, `offline_txn_max=30000`, `offline_card_cap=50000`, `offline_max_window_h=24`, `offline_queue_max=500`, `device_offline_alert_s=120`, `session_idle_min=1440`.
 
 ## 11. ANTI-OFFLINE: AGGRESSIVE RECONNECT & LED SIGNAL (Cashier and Vending)
 
@@ -441,7 +441,7 @@ Alerts (hidden if 0): OPEN Shortfall, Problem Queue, slot stock < 2, long-offlin
 
 **Registration** (three-step wizard, page `/admin/members/new`):
 1. **Member data**: Full name (required, 3-100 chars), NIK/KTP (required in WebUI, MANDATORY, filled ONCE, NO format validation (free string), unique; only NIK stored, no KTP photo or address), Phone (required; regex `^(\+62|62|0)8\d{8,12}$`, stored normalized to `08xxxxxxxxxx`), Notes (optional). Initial status always Active.
-2. **Initial balance** (optional, default Rp 0, multiple of 1,000, max `topup_max`). If > 0 server creates `topup_requests` (note "Saldo awal") and ledger `TOPUP` IN THE SAME database transaction as member creation (one fails = both rollback). Reminder text: "Pastikan uang tunai sudah diterima".
+2. **Initial balance** (optional, default Rp 0, multiple of 1,000). If > 0 server creates `topup_requests` (note "Saldo awal") and ledger `TOPUP` IN THE SAME database transaction as member creation (one fails = both rollback). Reminder text: "Pastikan uang tunai sudah diterima".
    Click **Simpan dan Lanjut**: server validates, creates member (Member UID `MG-A00001`, etc.), records audit. Member immediately appears in list with NFC `Belum ada kartu`.
 3. **Bind Card and PIN**: remote binding panel mode New Card (Section 7.1 steps 3-5): choose any online Cashier nearest, click Scan, realtime progress, Cancel. Admin does NOT type PIN; PIN is created by the member on the Cashier keypad (Section 7.2). Button "Lewati, pasang nanti" goes to member detail. Member without card cannot transact.
 Member UID generated by server, not editable, and does not change when profile edited or card replaced.
@@ -472,7 +472,7 @@ Every successful top-up, from WebUI or Cashier, produces ONE `topup_requests` ro
 
 **Server validation**:
 - Member exists and status Active.
-- Amount is integer, multiple of 1,000, minimum `topup_min` (5,000), maximum `topup_max`.
+- Amount is integer, multiple of 1,000. No min or max limit (v1.5).
 - `request_uuid` unique: double click, refresh, or resend returns previous result and does NOT add balance again.
 - Single DB transaction: insert `topup_requests` + insert ledger `TOPUP` (CREDIT) + `UPDATE members SET balance = balance + :amt`. Then audit, recompute allowance, send WS `cache.update`.
 - Mandatory passing example: balance Rp 10,000 + top-up Rp 5,000 = Rp 15,000.
@@ -568,7 +568,7 @@ File name: `mgroup-<type>-<YYYYMMDD>-<YYYYMMDD>.<ext>`.
 - **Change Password**: Old password, New password, Confirm (each with show/hide buttons). Server validates: old password correct, policy Section 4.1 met, confirmation matches, new differs from old. Stored Argon2id. Success -> other sessions revoked and `must_change_password=false`.
 - **Login Sessions**: list of own active sessions (browser from short user-agent, IP, start, last activity, expiry, `Sesi ini` marker), End button per session and `Keluar dari semua perangkat lain`. Expiry and page protection per 14.5.
 - **System Information**: System Name and Version (`APP_VERSION` from `pyproject.toml`), API Version (`v1`), DB Schema Version (Alembic head), Server time and timezone, Server uptime, Service status (Database OK + file size; WebSocket: connection count; background tasks: binding session expiry, `PENDING_DISPENSE` auto-refund, offline monitor, each with last run time; free disk space), Device summary (active and online Cashier and Vending counts, effective offline parameters), Last backup (from marker file written by `tools/backup.sh`).
-- **System Parameters**: all values from Section 10.7 (including `topup_min`, `topup_max`, `session_idle_min`) with range validation. Changes trigger WS `config.changed` and recorded in audit.
+- **System Parameters**: all values from Section 10.7 (including `session_idle_min`) with range validation. Changes trigger WS `config.changed` and recorded in audit.
 - **Audit Log**: read-only list with filters (actor, action, entity, date), pagination, before/after detail (sensitive data masked).
 
 ### 14.14 Error Messages (server sends Indonesian message in `message` field; WebUI and devices use the same text)
@@ -677,6 +677,7 @@ File name: `mgroup-<type>-<YYYYMMDD>-<YYYYMMDD>.<ext>`.
 | 33 | Products are not permanently deleted; inactive -> `TIDAK TERSEDIA` on machine and payment `PRODUCT_INACTIVE`. |
 | 34 | One transaction = ONE product (one slot, one servo cycle). No multi-product/cart in v1.3. |
 | 35 | NIK is mandatory, filled ONCE at registration, no format validation, unique (blind index), encrypted. |
+| 36 | Top-up has no configurable min or max (`topup_min` and `topup_max` removed, v1.5). Amount is a positive integer and a multiple of Rp 1,000. Every online device request accepts `txn_uuid` up to 36 characters, matching sync. Vending catalog adds `product_active` and `stock_available`. |
 
 ## 18. ALLOWED WORK ORDER
 

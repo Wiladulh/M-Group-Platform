@@ -207,9 +207,10 @@ def test_topup_amount_not_multiple_of_1000(topup_env):
     assert post(topup_env, amount=5_500).json()["error"]["code"] == "VALIDATION_ERROR"
 
 
-@pytest.mark.parametrize("amount", [4_000, 1_001_000])
-def test_topup_amount_limits(topup_env, amount):
-    assert post(topup_env, amount=amount).json()["error"]["code"] == "VALIDATION_ERROR"
+@pytest.mark.parametrize("amount", [1_000, 4_000, 1_001_000])
+def test_topup_has_no_min_or_max_limit(topup_env, amount):
+    """Owner decision (spec v1.5): top-up has no configurable min or max, only Rp1.000 multiples."""
+    assert post(topup_env, amount=amount).status_code == 200
 
 
 def test_topup_duplicate_same_payload(topup_env):

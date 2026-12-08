@@ -74,6 +74,8 @@ def build_catalog(session: Session, device: DeviceAuthInfo) -> tuple[int, dict[s
                 "is_active": bool(
                     product and product.is_active and slot and slot.stock - slot.reserved_stock > 0
                 ),
+                "product_active": bool(product and product.is_active),
+                "stock_available": max(0, slot.stock - slot.reserved_stock) if slot else 0,
                 "image_hash": product.image_hash if product else None,
                 "image_sha256": product.image_sha256 if product else None,
                 "image_size": product.image_size if product else None,

@@ -51,6 +51,27 @@ jobs:
           CXXFLAGS: -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
         run: make -C firmware-cashier/test/native test
 
+      - name: Validate 4MB OTA partition layout
+        run: |
+          python - <<'PY'
+          import csv
+          from pathlib import Path
+          rows = []
+          with Path('firmware/cashier/cashier_4mb_ota.csv').open(newline='') as stream:
+              for row in csv.reader(stream, skipinitialspace=True):
+                  if not row or row[0].lstrip().startswith('#'):
+                      continue
+                  name, kind, subtype, offset, size = [item.strip() for item in row[:5]]
+                  rows.append((name, int(offset, 0), int(size, 0)))
+          ordered = sorted(rows, key=lambda item: item[1])
+          for previous, current in zip(ordered, ordered[1:]):
+              assert previous[1] + previous[2] <= current[1], (previous, current)
+          assert all(offset + size <= 0x400000 for _, offset, size in ordered)
+          apps = [item for item in rows if item[0] in {'ota_0', 'ota_1'}]
+          assert len(apps) == 2 and all(size == 0x190000 for _, _, size in apps)
+          assert next(size for name, _, size in rows if name == 'spiffs') == 0xC0000
+          print('4MB partition layout valid: dual OTA 1.5625 MiB, LittleFS 768 KiB')
+          PY
       - name: Install ESP32 platform packages
         run: pio pkg install -d firmware/cashier
 

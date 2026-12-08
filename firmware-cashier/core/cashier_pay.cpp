@@ -129,7 +129,7 @@ PayResult CashierPay::offlinePath(const PayInput& input, bool serverSaysNotProce
     txn.price = input.amount;
     txn.offlineTs = input.ts;
     txn.slotNo = 0;
-    txn.dispenseResult = "ok";
+    txn.dispenseResult.clear();
     if (!queue_.enqueue(txn)) {
       result.outcome = PayResult::Outcome::StatusUnknown;
       result.message = "STATUS TIDAK PASTI, hubungi admin";

@@ -406,13 +406,6 @@ void handleWebSocketMessage(const String& type, JsonObjectConst data) {
       screenStarted = millis();
       show("Binding: " + bindMemberName, "Tempelkan kartu");
     }
-  } else if (type == "bind.pin_required") {
-    if (bindingActive && data["session_uuid"].as<String>() == bindSessionUuid) {
-      pinBuffer = "";
-      screen = Screen::BindPin;
-      screenStarted = millis();
-      show("Buat PIN 4 digit", "# untuk lanjut");
-    }
   } else if (type == "bind.error") {
     if (bindingActive && data["session_uuid"].as<String>() == bindSessionUuid) {
       const String code = data["code"] | "BIND_FAILED";
@@ -446,6 +439,7 @@ void handleWebSocketMessage(const String& type, JsonObjectConst data) {
              type == "card.status_changed" || type == "config.changed") {
     cacheRefreshRequested = true;
   } else if (type == "force_disconnect") {
+    webSocket.stopUntilReboot();
     bindingActive = false;
     show("PERANGKAT DICABUT", "Hubungi admin");
     screen = Screen::Result;
@@ -783,9 +777,10 @@ void loop() {
     if (readCard(uid)) {
       if (screen == Screen::BindCard) {
         if (webSocket.sendCardScanned(bindSessionUuid, uid, deviceClock.epochSeconds())) {
-          screen = Screen::BindWaiting;
+          pinBuffer = "";
+          screen = Screen::BindPin;
           screenStarted = millis();
-          show("Kartu terbaca", "Validasi server");
+          show("Buat PIN 4 digit", "# untuk lanjut");
         } else {
           bindingActive = false;
           screen = Screen::Result;

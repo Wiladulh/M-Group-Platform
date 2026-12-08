@@ -56,7 +56,7 @@ CI menjalankan kedua native test sebelum build ESP32. Dependency PlatformIO dipu
 ## Status dan batas keselamatan
 
 - Pembayaran online, cek saldo, top-up online, dan alur WebSocket binding tersedia di adapter.
-- Cache member terenkripsi menggunakan AES-256-GCM melalui PSA Crypto; PBKDF2 memakai implementasi bersama yang diuji host.
+- Cache member terenkripsi menggunakan AES-256-GCM melalui PSA Crypto; PBKDF2 memakai implementasi bersama yang diuji host. Kunci AES saat ini disimpan di Preferences/NVS; tanpa ESP32 Flash Encryption/NVS Encryption, dump fisik seluruh flash tetap dapat mengungkap kunci dan cache. Enkripsi file ini bukan perlindungan terhadap ekstraksi fisik penuh.
 - Antrean offline disimpan persisten dengan dua snapshot dan CRC. Sync batch maksimum 50 item; hasil `ACCEPTED`, `DUPLICATE`, dan `REJECTED` ditangani sesuai kontrak server.
 - Pembayaran offline tetap dinonaktifkan sampai rekonsiliasi `pin_fail_events` tervalidasi end-to-end. Jangan mengaktifkannya hanya karena cache dan queue sudah tersedia.
 - Build CI bukan pengganti pengujian fisik keypad, RC522, OLED, Wi-Fi, TLS, dan pemulihan listrik mati.

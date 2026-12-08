@@ -16,6 +16,7 @@
 namespace {
 constexpr char kCachePath[] = "/member-cache.dat";
 constexpr char kTempPath[] = "/member-cache.tmp";
+constexpr char kBackupPath[] = "/member-cache.bak";
 constexpr size_t kNonceSize = 12;
 constexpr size_t kTagSize = 16;
 constexpr size_t kHeaderSize = 4 + kNonceSize + 4;
@@ -70,7 +71,7 @@ bool MemberCacheStorage::begin(mgroup::MemberCache& cache) {
       return false;
     }
   } else {
-    if (LittleFS.exists(kCachePath) || keyLength != 0) {
+    if (LittleFS.exists(kCachePath) || LittleFS.exists(kBackupPath) || keyLength != 0) {
       keyStore.end();
       return false;
     }
@@ -84,16 +85,31 @@ bool MemberCacheStorage::begin(mgroup::MemberCache& cache) {
   if (initializeCrypto() != PSA_SUCCESS) return false;
   keyReady_ = true;
 
-  if (!LittleFS.exists(kCachePath)) {
+  bool primaryExists = LittleFS.exists(kCachePath);
+  const bool backupExists = LittleFS.exists(kBackupPath);
+  if (!primaryExists && backupExists) {
+    if (!LittleFS.rename(kBackupPath, kCachePath)) return false;
+    primaryExists = true;
+  }
+  if (!primaryExists) {
     cache.clear();
     cache.setCacheVersion(0);
+    LittleFS.remove(kTempPath);
     return true;
   }
   if (!loadFile(kCachePath, cache)) {
     cache.clear();
     cache.setCacheVersion(0);
-    return false;
+    if (!LittleFS.exists(kBackupPath)) return false;
+    LittleFS.remove(kCachePath);
+    if (!LittleFS.rename(kBackupPath, kCachePath) || !loadFile(kCachePath, cache)) {
+      cache.clear();
+      cache.setCacheVersion(0);
+      return false;
+    }
   }
+  LittleFS.remove(kBackupPath);
+  LittleFS.remove(kTempPath);
   return true;
 }
 
@@ -259,10 +275,28 @@ bool MemberCacheStorage::save(const mgroup::MemberCache& cache) {
     LittleFS.remove(kTempPath);
     return false;
   }
-  LittleFS.remove(kCachePath);
-  if (!LittleFS.rename(kTempPath, kCachePath)) {
+  LittleFS.remove(kBackupPath);
+  if (LittleFS.exists(kCachePath) && !LittleFS.rename(kCachePath, kBackupPath)) {
     LittleFS.remove(kTempPath);
     return false;
   }
+  if (!LittleFS.rename(kTempPath, kCachePath)) {
+    if (LittleFS.exists(kBackupPath)) LittleFS.rename(kBackupPath, kCachePath);
+    LittleFS.remove(kTempPath);
+    return false;
+  }
+
+  File committedFile = LittleFS.open(kCachePath, "r");
+  std::vector<uint8_t> committedBytes;
+  const bool committedRead = committedFile && readAll(committedFile, committedBytes);
+  if (committedFile) committedFile.close();
+  std::string committedPlaintext;
+  if (!committedRead || !decrypt(committedBytes, committedPlaintext) ||
+      committedPlaintext != json.c_str()) {
+    LittleFS.remove(kCachePath);
+    if (LittleFS.exists(kBackupPath)) LittleFS.rename(kBackupPath, kCachePath);
+    return false;
+  }
+  LittleFS.remove(kBackupPath);
   return true;
 }

@@ -30,7 +30,7 @@ Adapter memakai kontrak yang didefinisikan di `firmware-cashier/SPEC_CASHIER.md`
 - `GET /api/v1/device/config`
 - `POST /api/v1/device/heartbeat`
 - `POST /api/v1/device/sync`
-- `GET /api/v1/device/member-cache?since=`
+- `GET /api/v1/device/member-cache?since=0` (snapshot penuh; endpoint server saat ini tidak menyediakan tombstone)
 - WebSocket `/ws/device`
 
 Semua REST request memakai `Authorization: Bearer <device_token>` dan `X-Device-Id`. HTTPS memerlukan Root CA yang valid; tidak ada TLS insecure fallback. Top-up operator hanya boleh dikirim melalui HTTPS.

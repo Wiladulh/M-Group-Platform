@@ -24,9 +24,10 @@ jobs:
       - name: Install PlatformIO
         run: python -m pip install platformio==6.2.0
 
-      - name: Run shared firmware native tests
-        run: >-
-          make -C firmware-common/test/native test
+      - name: Run shared firmware native tests with sanitizers
+        env:
+          CXXFLAGS: -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+        run: make -C firmware-common/test/native test
 
       - name: Run Cashier reference native tests with sanitizers
         env:

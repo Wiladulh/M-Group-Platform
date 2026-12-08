@@ -22,6 +22,7 @@ dependencies = [
     "python-multipart",
     "python-dotenv",
     "jinja2",
+    "httpx",
 ]
 
 [project.optional-dependencies]

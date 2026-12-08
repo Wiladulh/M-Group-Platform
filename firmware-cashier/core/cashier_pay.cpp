@@ -100,6 +100,18 @@ PayResult CashierPay::offlinePath(const PayInput& input, bool serverSaysNotProce
     return result;
   }
 
+  if (!settings_.enabled) {
+    result.code = "OFFLINE_DISABLED";
+    if (serverSaysNotProcessed) {
+      result.outcome = PayResult::Outcome::OfflineRejected;
+      result.message = "Mode offline dinonaktifkan";
+    } else {
+      result.outcome = PayResult::Outcome::StatusUnknown;
+      result.message = "STATUS TIDAK PASTI, hubungi admin";
+    }
+    return result;
+  }
+
   const CacheEntry* entry = cache_.find(input.uid);
   OfflineContext ctx;
   ctx.offlineEnabled = settings_.enabled;

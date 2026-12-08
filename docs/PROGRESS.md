@@ -359,7 +359,6 @@ Pengujian dan infrastruktur:
 - Concurrency diuji pada konfigurasi produksi di lingkungan pengembangan, belum di mesin target.
 - `ResourceWarning` tersisa 1. Akarnya belum ditemukan.
 - Tes `test_shrinking_slots_is_blocked_while_slot_is_occupied` punya kegagalan intermiten yang belum direproduksi.
-- `SAWarning` `distinct()` di `app/routers/admin_settings.py:165`.
 - Tes otomatis untuk binding end-to-end dan reconnect WS.
 
 Spec dan dokumen:
@@ -379,3 +378,7 @@ Spec dan dokumen:
 - `verifyCachedPin(cache, uid, pin)` (`mgroup_pin_verifier`) adalah callback yang disarankan untuk adaptor perangkat.
 - Tes: 2 tes baru di `firmware-cashier`. Tes penolakan gagal (2 kegagalan) bila logika lama dikembalikan. Cashier 46 cek lulus, common 243 cek lulus, dengan ASan dan UBSan.
 - Belum: jalur vending memakai aturan yang sama dan belum diuji. Glue ESP32 belum ada.
+
+## P18-h — SAWarning distinct()
+
+- `app/routers/admin_settings.py`: `select(distinct(AuditLog.action))` diganti `select(AuditLog.action).distinct()`. Suite penuh lulus, dan tidak ada lagi SAWarning distinct.

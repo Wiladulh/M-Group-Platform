@@ -362,7 +362,7 @@ Pengujian dan infrastruktur:
 - Tes otomatis untuk binding end-to-end dan reconnect WS.
 
 Spec dan dokumen:
-- Revisi spec v1.3 untuk keputusan cek saldo online-only.
+- Revisi spec v1.3 untuk keputusan cek saldo online-only: dikerjakan (spec v1.4, bagian 6.6, 8, dan 17 baris 1).
 - Screenshot WebUI per menu, diagram Mermaid state machine, dan BOM.
 
 ## P18-f — Verifikasi PIN offline (PBKDF2) di firmware-common

@@ -1,4 +1,6 @@
-# M-GROUP PLATFORM: ABSOLUTE SPECIFICATION v1.3
+# M-GROUP PLATFORM: ABSOLUTE SPECIFICATION v1.4
+
+> Revisi v1.4: cek saldo hanya online (keputusan pemilik, lihat `docs/ASSUMPTIONS.md`, P18-c). Bagian yang berubah: 6.6, 8, dan 17 baris 1. Semua bagian lain tetap sama dengan v1.3.
 
 You are a senior engineer building this project FROM SCRATCH (no prior code or context). This document is the single source of truth.
 
@@ -149,10 +151,10 @@ One firmware, mode in `config.json` (LittleFS), changed via setup portal:
 4. POST `/api/v1/payments` with new `txn_uuid`. Result: success (name, amount, remaining balance, beep), or specific error (insufficient balance, card inactive/locked, wrong PIN + attempts left, unknown card, member suspended).
 5. If request times out: resend with SAME `txn_uuid` (idempotent) max 3x within 15 sec, then `GET /transactions/{txn_uuid}`. Never show "failed" before status is confirmed. If server unreachable and status cannot be determined, enter offline path (6.6) OR, if offline conditions not met, show `STATUS TIDAK PASTI, hubungi admin` + `txn_uuid`.
 
-### 6.6 Cashier when OFFLINE (Pay and Check Balance only)
+### 6.6 Cashier when OFFLINE (Pay only)
 - Cashier uses the SAME offline engine as Vending (library `firmware-common`: 100-member cache, pending queue, PIN verifier, allowance rules; Section 10).
 - Only applies if `offline_enabled=true` for that device (default true for Cashier manual mode).
-- **Top-up, Card Binding, and PIN Reset: online-only.** When offline, screen shows `Butuh server`.
+- **Top-up, Card Binding, PIN Reset, and Check Balance: online-only.** When offline, screen shows `Butuh server`. Balance is never shown from cache.
 - Offline pay: manual amount must be <= `offline_txn_max` (Rp 30,000). If higher: `Nominal > batas offline`. Full rules in 10.2.
 - Screen clearly shows `MODE OFFLINE` and estimated remaining balance label.
 - Cashier cache = 100 members with most transactions on that Cashier (rule 10.1).
@@ -205,8 +207,8 @@ Tap a registered card belonging to that member (UID matches an ACTIVE/LOCKED car
 ## 8. CHECK BALANCE (Cashier & Vending)
 
 Identical flow: Check Balance menu -> tap card -> 4-digit PIN -> show name and balance (OLED / TFT) for 10 seconds or until any button. No history on device.
-- Online: POST `/api/v1/balance-check`.
-- Offline (offline-capable units): from cache; show `Saldo (offline, per HH:MM)` = `balance_snapshot - offline_spent_local`.
+- Online only: POST `/api/v1/balance-check`. Balance is always read from the server in real time.
+- Offline: not available. Screen shows `Butuh server`. Cache is never used to show balance (`balance_snapshot` is used only for offline Pay, Section 10).
 - Does not create ledger row; recorded in `audit_logs` (`balance_check`) without amount.
 
 ## 9. VENDING FIRMWARE
@@ -640,7 +642,7 @@ File name: `mgroup-<type>-<YYYYMMDD>-<YYYYMMDD>.<ext>`.
 
 | # | Decision |
 |---|---|
-| 1 | Cashier (manual mode) and Vending are both offline-capable for Pay and Check Balance, using the shared library. Top-up, Binding, PIN Reset are online-only. |
+| 1 | Cashier (manual mode) and Vending are both offline-capable for Pay only, using the shared library. Check Balance, Top-up, Binding, PIN Reset are online-only (Check Balance decision: owner, v1.4). |
 | 2 | Balance per member, one active card per member. |
 | 3 | Top-up via Cashier (6-digit operator PIN) and admin WebUI. |
 | 4 | Balance is NEVER negative. Offline transactions not covered by balance at sync are rejected and recorded in Shortfall/Loss. |

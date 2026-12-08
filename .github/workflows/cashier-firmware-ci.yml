@@ -44,6 +44,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          grep -Fx '#include "../../../firmware-cashier/include/pins_cashier.h"' firmware/cashier/include/pins_cashier.h
           grep -Fx '#include "../../../firmware-cashier/core/cashier_pay.cpp"' firmware/cashier/src/shared_cashier_pay.cpp
           grep -Fx '#include "../../../firmware-common/src/mgroup_member_cache.cpp"' firmware/cashier/src/shared_mgroup_member_cache.cpp
           grep -Fx '#include "../../../firmware-common/src/mgroup_offline_policy.cpp"' firmware/cashier/src/shared_mgroup_offline_policy.cpp

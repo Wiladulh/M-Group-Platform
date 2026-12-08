@@ -9,6 +9,10 @@ on:
         default: "feature/cashier-operator-topup"
         type: string
 
+concurrency:
+  group: cashier-firmware-${{ inputs.target_ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

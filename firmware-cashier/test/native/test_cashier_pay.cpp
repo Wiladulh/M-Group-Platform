@@ -285,6 +285,7 @@ static void testServerPinVerifierVector() {
 }
 
 int main() {
+  testOfflineDisabledDoesNotTouchLocalPinState();
   testServerPinVerifierVector();
   testOnlineSuccessUpdatesCache();
   testDefinitiveDeclineQueuesNothing();

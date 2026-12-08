@@ -246,33 +246,18 @@ bool CashierApi::getOfflineSettings(mgroup::OfflineSettings& settings) {
 }
 
 bool CashierApi::refreshMemberCache(mgroup::MemberCache& cache) {
-  auto fetchCache = [&](uint64_t since, JsonDocument& document) {
-    int statusCode = 0;
-    String responseBody;
-    const String path = "/api/v1/device/member-cache?since=" + String(static_cast<unsigned long long>(since));
-    if (!request("GET", path, "", statusCode, responseBody) || statusCode != 200) return false;
-    if (deserializeJson(document, responseBody) ||
-        !document["cache_version"].is<uint64_t>() ||
-        !document["entries"].is<JsonArray>() ||
-        !document["removed"].is<JsonArray>()) return false;
-    return true;
-  };
+  int statusCode = 0;
+  String responseBody;
+  if (!request("GET", "/api/v1/device/member-cache?since=0", "", statusCode, responseBody) ||
+      statusCode != 200) return false;
 
-  uint64_t requestedSince = cache.cacheVersion();
   JsonDocument document;
-  if (!fetchCache(requestedSince, document)) return false;
-  uint64_t serverVersion = document["cache_version"].as<uint64_t>();
-  bool fullRefresh = requestedSince == 0;
-  if (serverVersion < requestedSince) {
-    requestedSince = 0;
-    document.clear();
-    if (!fetchCache(0, document)) return false;
-    serverVersion = document["cache_version"].as<uint64_t>();
-    fullRefresh = true;
-  }
+  if (deserializeJson(document, responseBody) ||
+      !document["cache_version"].is<uint64_t>() ||
+      !document["entries"].is<JsonArray>()) return false;
 
+  const uint64_t serverVersion = document["cache_version"].as<uint64_t>();
   JsonArrayConst entries = document["entries"].as<JsonArrayConst>();
-  JsonArrayConst removed = document["removed"].as<JsonArrayConst>();
   if (entries.size() > mgroup::MemberCache::kCapacity) return false;
 
   auto parseSnapshotTime = [](const char* value, int64_t& output) {
@@ -303,16 +288,13 @@ bool CashierApi::refreshMemberCache(mgroup::MemberCache& cache) {
   std::vector<mgroup::CacheEntry> decoded;
   decoded.reserve(entries.size());
   for (JsonVariantConst value : entries) {
-    const bool verifierString = value["pin_verifier"].is<const char*>();
-    const bool verifierNull = value["pin_verifier"].isNull();
-    const bool saltString = value["pin_salt"].is<const char*>();
-    const bool saltNull = value["pin_salt"].isNull();
     if (!value["uid"].is<const char*>() ||
         !value["member_code"].is<const char*>() ||
         !value["name"].is<const char*>() ||
         !value["balance_snapshot"].is<int64_t>() ||
         !value["offline_allowance"].is<int64_t>() ||
-        !(verifierString || verifierNull) || !(saltString || saltNull) ||
+        !value["pin_verifier"].is<const char*>() ||
+        !value["pin_salt"].is<const char*>() ||
         !value["local_fail_count"].is<uint32_t>() ||
         !value["entry_version"].is<uint64_t>() ||
         !value["snapshot_ts"].is<const char*>() ||
@@ -325,8 +307,8 @@ bool CashierApi::refreshMemberCache(mgroup::MemberCache& cache) {
     entry.uid = value["uid"].as<std::string>();
     entry.memberCode = value["member_code"].as<std::string>();
     entry.name = value["name"].as<std::string>();
-    entry.pinVerifier = verifierString ? value["pin_verifier"].as<std::string>() : "";
-    entry.pinSalt = saltString ? value["pin_salt"].as<std::string>() : "";
+    entry.pinVerifier = value["pin_verifier"].as<std::string>();
+    entry.pinSalt = value["pin_salt"].as<std::string>();
     entry.balanceSnapshot = value["balance_snapshot"].as<int64_t>();
     entry.offlineAllowance = value["offline_allowance"].as<int64_t>();
     entry.localFailCount = value["local_fail_count"].as<uint32_t>();
@@ -338,47 +320,26 @@ bool CashierApi::refreshMemberCache(mgroup::MemberCache& cache) {
     const bool validVerifier = entry.pinVerifier.size() == 64 && entry.pinSalt.size() == 32;
     if (entry.uid.empty() || entry.uid.size() > 32 || entry.memberCode.empty() ||
         entry.name.empty() || (!noVerifier && !validVerifier) ||
-        entry.balanceSnapshot < 0 || entry.offlineAllowance < 0 ||
-        entry.localFailCount >= mgroup::MemberCache::kLocalPinLimit) return false;
+        entry.balanceSnapshot < 0 || entry.offlineAllowance < 0) return false;
     decoded.push_back(std::move(entry));
   }
 
-  std::vector<std::pair<std::string, uint64_t>> tombstones;
-  tombstones.reserve(removed.size());
-  for (JsonVariantConst value : removed) {
-    if (!value["uid"].is<const char*>() || !value["entry_version"].is<uint64_t>()) {
-      return false;
-    }
-    tombstones.emplace_back(value["uid"].as<std::string>(),
-                            value["entry_version"].as<uint64_t>());
-  }
-
   mgroup::MemberCache updated = cache;
-  if (fullRefresh) {
-    std::vector<std::string> staleUids;
-    for (const auto& current : updated.entries()) {
-      const auto found = std::find_if(decoded.begin(), decoded.end(), [&](const auto& entry) {
-        return entry.uid == current.uid;
-      });
-      if (found == decoded.end()) staleUids.push_back(current.uid);
-    }
-    for (const auto& uid : staleUids) updated.remove(uid);
+  std::vector<std::string> staleUids;
+  for (const auto& current : updated.entries()) {
+    const auto found = std::find_if(decoded.begin(), decoded.end(), [&](const auto& entry) {
+      return entry.uid == current.uid;
+    });
+    if (found == decoded.end()) staleUids.push_back(current.uid);
   }
-
+  for (const auto& uid : staleUids) updated.remove(uid);
   for (const auto& entry : decoded) {
     if (!updated.upsert(entry)) return false;
-  }
-  for (const auto& tombstone : tombstones) {
-    const mgroup::CacheEntry* current = updated.find(tombstone.first);
-    if (current != nullptr && current->entryVersion <= tombstone.second) {
-      updated.remove(tombstone.first);
-    }
   }
   updated.setCacheVersion(serverVersion);
   cache = std::move(updated);
   return true;
 }
-
 bool CashierApi::topup(const String& uid, const String& memberPin, int64_t amount,
                        uint32_t operatorNo, const String& operatorPin,
                        const String& txnUuid, int64_t timestamp,

@@ -28,7 +28,7 @@ jobs:
         uses: Wiladulh/github-actions-library/actions/platformio@v1
 
       - name: Install PlatformIO
-        run: python -m pip install --upgrade platformio
+        run: python -m pip install platformio==6.2.0
 
       - name: Verify ESP32 build uses shared source of truth
         shell: bash

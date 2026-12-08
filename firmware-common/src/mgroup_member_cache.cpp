@@ -16,7 +16,7 @@ bool MemberCache::upsert(const CacheEntry& entry) {
   if (CacheEntry* existing = findMutable(entry.uid)) {
     CacheEntry updated = entry;
     if (updated.pinVerifier == existing->pinVerifier && updated.pinSalt == existing->pinSalt) {
-      updated.localFailCount = existing->localFailCount;
+      updated.localFailCount = std::max(updated.localFailCount, existing->localFailCount);
     }
     *existing = std::move(updated);
     return true;

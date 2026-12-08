@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "mgroup_member_cache.h"
+#include "mgroup_pin_verifier.h"
 #include "mgroup_offline_policy.h"
 #include "mgroup_pending_queue.h"
 #include "mgroup_util.h"
@@ -388,6 +389,73 @@ static void testCacheUpsertKeepsLocalPinLock() {
   CHECK(cache.find("LOCK")->pinVerifier == "verifier-2");
 }
 
+static std::string toHexString(const std::vector<uint8_t>& bytes) {
+  static const char* digits = "0123456789abcdef";
+  std::string out;
+  for (uint8_t b : bytes) {
+    out.push_back(digits[b >> 4]);
+    out.push_back(digits[b & 0x0f]);
+  }
+  return out;
+}
+
+static std::vector<uint8_t> bytesOf(const std::string& text) {
+  return std::vector<uint8_t>(text.begin(), text.end());
+}
+
+static void testSha256Vectors() {
+  // FIPS 180-4 vectors, including the two-block case that exercises padding.
+  CHECK(toHexString(sha256(bytesOf("abc"))) ==
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  CHECK(toHexString(sha256({})) ==
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+  CHECK(toHexString(sha256(bytesOf(
+            "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))) ==
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+}
+
+static void testHmacAndPbkdf2Vectors() {
+  // RFC 4231-style HMAC check and the RFC 7914 PBKDF2-HMAC-SHA256 vector.
+  CHECK(toHexString(hmacSha256(bytesOf("key"),
+                               bytesOf("The quick brown fox jumps over the lazy dog"))) ==
+        "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8");
+  CHECK(toHexString(pbkdf2HmacSha256("passwd", bytesOf("salt"), 1, 64)) ==
+        "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc"
+        "49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783");
+  CHECK(pbkdf2HmacSha256("pin", bytesOf("salt"), 0, 32).empty());
+}
+
+static void testOfflinePinMatchesServer() {
+  // Expected verifier is the output of server/app/security/offline_pin.py for PIN 4610 and the
+  // salt 00..0f (hashlib.pbkdf2_hmac, 20000 iterations, 32 bytes).
+  const std::string salt = "000102030405060708090a0b0c0d0e0f";
+  const std::string verifier = "533314102562c3cbd28614139587086794b7a9e4871ecdd4309ff6c212794583";
+
+  CacheEntry e = entry("OFFLINE-1");
+  e.pinSalt = salt;
+  e.pinVerifier = verifier;
+  CHECK(verifyOfflinePin(e, "4610"));
+  CHECK(!verifyOfflinePin(e, "4611"));
+  CHECK(!verifyOfflinePin(e, ""));
+
+  // A card with no verifier must never pass, whatever the PIN. This is the offline refusal rule.
+  CacheEntry noVerifier = e;
+  noVerifier.pinVerifier.clear();
+  CHECK(!verifyOfflinePin(noVerifier, "4610"));
+
+  CacheEntry noSalt = e;
+  noSalt.pinSalt.clear();
+  CHECK(!verifyOfflinePin(noSalt, "4610"));
+
+  // Malformed stored values are rejected without a PIN check.
+  CacheEntry badHex = e;
+  badHex.pinVerifier = verifier.substr(0, 63) + "z";
+  CHECK(!verifyOfflinePin(badHex, "4610"));
+  CacheEntry shortVerifier = e;
+  shortVerifier.pinVerifier = verifier.substr(0, 62);
+  CHECK(!verifyOfflinePin(shortVerifier, "4610"));
+}
+
 int main() {
   testMac();
   testUtil();
@@ -398,6 +466,9 @@ int main() {
   testCacheTombstones();
   testCacheStateRoundTrip();
   testCacheUpsertKeepsLocalPinLock();
+  testSha256Vectors();
+  testHmacAndPbkdf2Vectors();
+  testOfflinePinMatchesServer();
   std::printf("%d checks, %d failures\n", checks, failures);
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

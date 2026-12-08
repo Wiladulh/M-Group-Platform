@@ -362,7 +362,7 @@
 ## firmware-common (P17-a)
 - Pemisah baris antrean memakai `|`. Field yang mengandung `|` atau newline ditolak saat enqueue, supaya format log tidak rusak.
 - Pesan layar mengikuti spec 6.6 dan 10.2. Pesan untuk aturan yang tidak disebut spec (misalnya "Kartu tidak ada di cache offline") ditulis sendiri dan perlu ditinjau.
-- `pinOk` diberikan pemanggil. Verifikasi PBKDF2 dibiarkan untuk port ESP32 agar modul ini tetap bisa diuji di host.
+- `pinOk` diberikan pemanggil. Pemanggil mendapatkannya dari `verifyOfflinePin` (`mgroup_pin_verifier`), yang menghitung PBKDF2-HMAC-SHA256 dalam C++ murni. Modul itu diuji di host terhadap vektor RFC 7914 dan terhadap verifier yang dihitung server (PIN 4610, salt 00..0f). Port ESP32 hanya menambah glue perangkat keras. `verifyOfflinePin` menolak kartu tanpa verifier atau salt sebelum PIN diperiksa (spec 10.1).
 
 ## Alur bayar Cashier (P17-b)
 - Respons `NOT_FOUND` dari `GET /transactions/{txn_uuid}` dianggap bukti bahwa server belum memproses transaksi. Karena itu alur offline boleh dicoba. Kalau syarat offline tidak terpenuhi, layar menampilkan "Tidak diproses", bukan "STATUS TIDAK PASTI".

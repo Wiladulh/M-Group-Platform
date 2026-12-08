@@ -336,15 +336,14 @@ Belum dikerjakan dari audit:
 - Server: `pin_verifier` dan `pin_salt` (hex dari `cards.offline_verifier` dan `offline_salt`) ada di entri sync delta dan GET member-cache. Keduanya `null` jika kartu belum punya verifier. `local_fail_count` dikirim `0` sebagai nilai awal. Tes: `tests/test_sync.py`.
 - Firmware-common: `CacheEntry` punya `pinVerifier` dan `pinSalt`. Keduanya ikut dalam persistensi (12 field per baris, CRC).
 - Firmware-common: `upsert` mempertahankan `localFailCount` entri yang sudah ada. Delta dari server tidak lagi bisa mereset kunci PIN lokal. Hitungan direset hanya jika verifier atau salt berubah. Tes native 230 cek, ASan dan UBSan bersih.
-- Belum: verifikasi PBKDF2 di perangkat (ESP32 port, lihat ASSUMPTIONS). Firmware belum bisa memverifikasi PIN offline.
+- Verifikasi PBKDF2 sudah ada di `firmware-common` (`mgroup_pin_verifier`, lihat P18-f). Glue ESP32 yang memanggilnya belum ada.
 
 ## Daftar tertunda (dicatat setelah P18)
 
 Audit ChatGPT sudah selesai. `docs/audit-chatgpt.txt` dikosongkan agar tidak menjadi duplikat pengecekan.
 
 Firmware:
-- Verifikasi PBKDF2 PIN di perangkat (SHA-256, HMAC, 20.000 iterasi).
-- Tolak pembayaran offline ketika `pinVerifier` kosong (spec 10.1).
+- Pemanggil belum memakai `verifyOfflinePin` di alur pembayaran offline. Modulnya sudah ada (lihat P18-f), tetapi jalur cashier dan vending belum dihubungkan.
 - Glue ESP32: NVS, adaptor HTTP, pemanggilan `applyRemovals` dan `restoreState` dari loop, state machine Cashier dan Vending, layar, NFC, keypad, portal provisioning, `platformio.ini`.
 - `force_disconnect` dan `cache.invalidate` di firmware. `WS_PROTOCOL.md` belum ditulis.
 
@@ -366,3 +365,10 @@ Pengujian dan infrastruktur:
 Spec dan dokumen:
 - Revisi spec v1.3 untuk keputusan cek saldo online-only.
 - Screenshot WebUI per menu, diagram Mermaid state machine, dan BOM.
+
+## P18-f — Verifikasi PIN offline (PBKDF2) di firmware-common
+
+- `mgroup_pin_verifier`: SHA-256, HMAC-SHA256, dan PBKDF2-HMAC-SHA256 dalam C++ murni, plus `verifyOfflinePin(entry, pin)`.
+- `verifyOfflinePin` menolak kartu tanpa verifier atau salt sebelum PIN diperiksa. Ini memenuhi aturan spec 10.1 bahwa pembayaran offline ditolak.
+- Verifikasi: vektor FIPS 180-4 (SHA-256), RFC 4231-style (HMAC), RFC 7914 (PBKDF2), dan verifier yang dihitung `server/app/security/offline_pin.py` untuk PIN 4610 dan salt 00..0f. Native 243 cek lulus, ASan dan UBSan bersih.
+- Belum: pemanggilan dari alur pembayaran cashier dan vending, dan glue ESP32. Kecepatan PBKDF2 20.000 iterasi di ESP32 belum diukur. Implementasi ini memakai vektor per HMAC, jadi belum tentu cepat di perangkat.

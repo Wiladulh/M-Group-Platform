@@ -19,36 +19,47 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.target_ref }}
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Cache PlatformIO packages
+
+      - name: Cache PlatformIO dependencies
         uses: Wiladulh/github-actions-library/actions/platformio@v1
+
       - name: Install PlatformIO
         run: python -m pip install --upgrade platformio
-      - name: Install Cashier platform packages
-        run: pio pkg install -d firmware/cashier
-      - name: Inspect installed ESP32 crypto headers and APIs
+
+      - name: Verify ESP32 build uses shared source of truth
         shell: bash
         run: |
-          set -eu
-          echo "=== Checked out source ==="
-          git rev-parse HEAD
-          echo "=== PlatformIO project dependencies ==="
-          pio pkg list -d firmware/cashier
-          echo "=== Relevant crypto headers ==="
-          find "$HOME/.platformio/packages" -type f -name 'gcm.h' -print
-          find "$HOME/.platformio/packages" -type f -name 'crypto.h' -print
-          find "$HOME/.platformio/packages" -type f -name 'esp_gcm.h' -print
-          echo "=== GCM API declarations in installed packages ==="
-          grep -R -n -E 'mbedtls_gcm_(init|setkey|crypt_and_tag|auth_decrypt)|psa_aead_(encrypt|decrypt)|psa_crypto_init' "$HOME/.platformio/packages" --include='*.h' | head -n 160 || true
-          echo "=== WiFiManager source header ==="
-          find "$HOME/.platformio" -type f -name 'WiFiManager.h' -print
-          echo "=== Source include and WiFiManager usage ==="
-          grep -n -E '^#include|WiFiManager' firmware/cashier/src/main.cpp | head -n 100
-      - name: Run existing Cashier native tests
-        run: make -C firmware-cashier/test/native test
-      - name: Run shared firmware native tests
+          set -euo pipefail
+          grep -Fx '#include "../../../firmware-cashier/core/cashier_pay.cpp"' firmware/cashier/src/shared_cashier_pay.cpp
+          grep -Fx '#include "../../../firmware-common/src/mgroup_member_cache.cpp"' firmware/cashier/src/shared_mgroup_member_cache.cpp
+          grep -Fx '#include "../../../firmware-common/src/mgroup_offline_policy.cpp"' firmware/cashier/src/shared_mgroup_offline_policy.cpp
+          grep -Fx '#include "../../../firmware-common/src/mgroup_pending_queue.cpp"' firmware/cashier/src/shared_mgroup_pending_queue.cpp
+          grep -Fx '#include "../../../firmware-common/src/mgroup_pin_verifier.cpp"' firmware/cashier/src/shared_mgroup_pin_verifier.cpp
+          grep -Fx '#include "../../../firmware-common/src/mgroup_util.cpp"' firmware/cashier/src/shared_mgroup_util.cpp
+
+      - name: Run shared firmware native tests with sanitizers
+        env:
+          CXXFLAGS: -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
         run: make -C firmware-common/test/native test
-      - name: Build Cashier firmware
+
+      - name: Run Cashier reference native tests with sanitizers
+        env:
+          CXXFLAGS: -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+        run: make -C firmware-cashier/test/native test
+
+      - name: Install ESP32 platform packages
+        run: pio pkg install -d firmware/cashier
+
+      - name: Verify installed PSA Crypto and WiFiManager headers
+        shell: bash
+        run: |
+          set -euo pipefail
+          find "$HOME/.platformio/packages" -type f -path '*/psa/crypto.h' -print -quit | grep .
+          find "$HOME/.platformio" -type f -name 'WiFiManager.h' -print -quit | grep .
+
+      - name: Build Cashier ESP32 firmware
         run: pio run -d firmware/cashier -e cashier

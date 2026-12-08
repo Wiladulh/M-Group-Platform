@@ -1,12 +1,35 @@
 #include "cashier_websocket.h"
 
+#include <cstdio>
 #include <ctime>
 #include <string>
 #include <utility>
 
 #include <WiFi.h>
+#include <esp_system.h>
 
 CashierWebSocket* CashierWebSocket::activeInstance_ = nullptr;
+
+namespace {
+String makeMessageUuid() {
+  uint8_t bytes[16];
+  esp_fill_random(bytes, sizeof(bytes));
+  bytes[6] = static_cast<uint8_t>((bytes[6] & 0x0f) | 0x40);
+  bytes[8] = static_cast<uint8_t>((bytes[8] & 0x3f) | 0x80);
+  char value[37];
+  snprintf(value, sizeof(value),
+           "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+           bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]);
+  return String(value);
+}
+
+bool requiresAck(const String& type) {
+  return type.startsWith("bind.") || type.startsWith("cache.") ||
+         type.startsWith("card.") || type == "catalog.changed" ||
+         type == "config.changed";
+}
+}  // namespace
 
 void CashierWebSocket::eventThunk(WStype_t type, uint8_t* payload, size_t length) {
   if (activeInstance_ != nullptr) activeInstance_->onEvent(type, payload, length);
@@ -44,6 +67,8 @@ void CashierWebSocket::begin(const String& baseUrl, const String& deviceId,
   }
   if (host.length() == 0 || (secure && caCertificate.length() == 0)) return;
 
+  reconnectDisabled_ = false;
+  connected_ = false;
   activeInstance_ = this;
   client_.onEvent(eventThunk);
   client_.setReconnectInterval(5000);
@@ -55,15 +80,28 @@ void CashierWebSocket::begin(const String& baseUrl, const String& deviceId,
 }
 
 void CashierWebSocket::loop() {
+  if (reconnectDisabled_) return;
   client_.loop();
-  if (connected_ && millis() - lastPingMs_ >= 10000) sendPing();
+  if (!connected_) return;
+  if (millis() - lastPongMs_ >= 25000) {
+    connected_ = false;
+    client_.disconnect();
+    return;
+  }
+  if (millis() - lastPingMs_ >= 10000) sendPing();
+}
+
+void CashierWebSocket::stopUntilReboot() {
+  reconnectDisabled_ = true;
+  connected_ = false;
+  client_.disconnect();
 }
 
 bool CashierWebSocket::sendEnvelope(const char* type, JsonObjectConst data) {
   if (!client_.isConnected()) return false;
   JsonDocument envelope;
   envelope["v"] = 1;
-  envelope["id"] = deviceId_ + "-" + String(++sequence_);
+  envelope["id"] = makeMessageUuid();
   envelope["type"] = type;
   const time_t now = time(nullptr);
   envelope["ts"] = now >= 1700000000 ? static_cast<int64_t>(now) : 0;
@@ -79,6 +117,7 @@ void CashierWebSocket::sendHello() {
   data["device_id"] = deviceId_;
   data["token"] = deviceToken_;
   data["fw_version"] = "cashier-v1";
+  data["mode"] = "manual";
   data["hw_mac"] = hardwareMac_;
   sendEnvelope("hello", data);
 }
@@ -121,9 +160,12 @@ void CashierWebSocket::onEvent(WStype_t type, uint8_t* payload, size_t length) {
   if (messageType == "hello_ok") {
     connected_ = true;
     lastPingMs_ = millis();
+    lastPongMs_ = millis();
+  } else if (messageType == "pong") {
+    lastPongMs_ = millis();
   }
   if (handler_) handler_(messageType, data);
-  if (messageType.startsWith("bind.")) sendAck(messageId);
+  if (requiresAck(messageType)) sendAck(messageId);
 }
 
 bool CashierWebSocket::sendCardScanned(const String& sessionUuid, const String& uid,

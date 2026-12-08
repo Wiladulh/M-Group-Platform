@@ -34,4 +34,9 @@ bool hexDecode(const std::string& hex, std::vector<uint8_t>& out);
 // entry has no verifier or salt. The device must then refuse the offline payment (spec 10.1).
 bool verifyOfflinePin(const CacheEntry& entry, const std::string& pin);
 
+// Looks the UID up in the cache and verifies the PIN against its stored verifier. False when the
+// UID is not cached. Pass this as the Cashier/Vending PIN check so the offline rule is enforced
+// by the code, not left to each caller.
+bool verifyCachedPin(const MemberCache& cache, const std::string& uid, const std::string& pin);
+
 }  // namespace mgroup

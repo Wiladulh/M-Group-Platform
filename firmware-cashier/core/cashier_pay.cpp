@@ -94,9 +94,13 @@ PayResult CashierPay::offlinePath(const PayInput& input, bool serverSaysNotProce
   ctx.cached = entry != nullptr;
   ctx.cardActive = entry != nullptr && entry->cardActive;
   ctx.pinLocked = cache_.isPinLocked(input.uid);
+  // Spec 10.1: a card without a verifier or salt can never pass an offline PIN check, whatever
+  // the injected verifier returns. Such an attempt is not counted as a wrong PIN.
+  const bool hasVerifier =
+      entry != nullptr && !entry->pinVerifier.empty() && !entry->pinSalt.empty();
   // Rule 3 is checked only when the entry is not locked, so a locked card never reads the PIN.
-  ctx.pinOk = !ctx.pinLocked && verifyPin_ && verifyPin_(input.uid, input.pin);
-  if (!ctx.pinLocked && !ctx.pinOk) cache_.recordPinFailure(input.uid);
+  ctx.pinOk = !ctx.pinLocked && hasVerifier && verifyPin_ && verifyPin_(input.uid, input.pin);
+  if (!ctx.pinLocked && hasVerifier && !ctx.pinOk) cache_.recordPinFailure(input.uid);
   if (ctx.pinOk) cache_.recordPinSuccess(input.uid);
   ctx.price = input.amount;
   ctx.offlineTxnMax = settings_.txnMax;

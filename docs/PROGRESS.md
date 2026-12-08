@@ -343,7 +343,7 @@ Belum dikerjakan dari audit:
 Audit ChatGPT sudah selesai. `docs/audit-chatgpt.txt` dikosongkan agar tidak menjadi duplikat pengecekan.
 
 Firmware:
-- Pemanggil belum memakai `verifyOfflinePin` di alur pembayaran offline. Modulnya sudah ada (lihat P18-f), tetapi jalur cashier dan vending belum dihubungkan.
+- Cashier menolak PIN offline untuk kartu tanpa verifier atau salt, apa pun hasil callback (lihat P18-g). Adaptor perangkat harus memberi `verifyCachedPin` sebagai callback. Jalur vending belum diuji dengan cara yang sama.
 - Glue ESP32: NVS, adaptor HTTP, pemanggilan `applyRemovals` dan `restoreState` dari loop, state machine Cashier dan Vending, layar, NFC, keypad, portal provisioning, `platformio.ini`.
 - `force_disconnect` dan `cache.invalidate` di firmware. `WS_PROTOCOL.md` belum ditulis.
 
@@ -372,3 +372,10 @@ Spec dan dokumen:
 - `verifyOfflinePin` menolak kartu tanpa verifier atau salt sebelum PIN diperiksa. Ini memenuhi aturan spec 10.1 bahwa pembayaran offline ditolak.
 - Verifikasi: vektor FIPS 180-4 (SHA-256), RFC 4231-style (HMAC), RFC 7914 (PBKDF2), dan verifier yang dihitung `server/app/security/offline_pin.py` untuk PIN 4610 dan salt 00..0f. Native 243 cek lulus, ASan dan UBSan bersih.
 - Belum: pemanggilan dari alur pembayaran cashier dan vending, dan glue ESP32. Kecepatan PBKDF2 20.000 iterasi di ESP32 belum diukur. Implementasi ini memakai vektor per HMAC, jadi belum tentu cepat di perangkat.
+
+## P18-g — Aturan PIN offline dipaksakan di Cashier
+
+- `CashierPay::offlinePath` menolak PIN untuk kartu tanpa verifier atau salt, apa pun hasil callback. Kegagalan seperti ini tidak dihitung sebagai PIN salah, jadi kartu tidak terkunci karenanya.
+- `verifyCachedPin(cache, uid, pin)` (`mgroup_pin_verifier`) adalah callback yang disarankan untuk adaptor perangkat.
+- Tes: 2 tes baru di `firmware-cashier`. Tes penolakan gagal (2 kegagalan) bila logika lama dikembalikan. Cashier 46 cek lulus, common 243 cek lulus, dengan ASan dan UBSan.
+- Belum: jalur vending memakai aturan yang sama dan belum diuji. Glue ESP32 belum ada.

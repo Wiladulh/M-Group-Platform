@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "cashier_pay.h"
+#include "mgroup_pin_verifier.h"
 
 using namespace mgroup;
 
@@ -93,6 +94,9 @@ static CacheEntry member(const std::string& uid, int64_t balance, int64_t allowa
   e.balanceSnapshot = balance;
   e.offlineAllowance = allowance;
   e.cardActive = true;
+  // Dummy verifier data: the fake PIN check decides correctness, the cache only has to hold data.
+  e.pinVerifier = "fake-verifier";
+  e.pinSalt = "fake-salt";
   return e;
 }
 
@@ -254,7 +258,48 @@ static void testOfflineRejectsInactiveCard() {
   CHECK(r.code == "Kartu tidak aktif");
 }
 
+static void testOfflineRefusedWithoutVerifier() {
+  // Spec 10.1: a cached card with no verifier must not pass an offline PIN check, even when the
+  // injected verifier would say yes. Such an attempt is not counted as a wrong PIN either.
+  Fixture f;
+  CacheEntry e = member("UID1", 10000, 5000);
+  e.pinVerifier.clear();
+  f.cache.upsert(e);
+  f.pinIsRight = true;
+  CashierPay pay = f.make();
+  PayResult r = pay.pay(request("UID1", 3000, "4821"));
+  CHECK(r.outcome != PayResult::Outcome::OfflineCompleted);
+  CHECK(f.queue.size() == 0);
+  CHECK(f.cache.find("UID1")->localFailCount == 0);
+}
+
+static void testOfflineWithRealVerifier() {
+  // The verifier is the one the device will ship: PIN 4610 against the server's stored
+  // verifier (salt 00..0f, expected verifier from server/app/security/offline_pin.py).
+  Fixture f;
+  CacheEntry e = member("UID1", 10000, 5000);
+  e.pinSalt = "000102030405060708090a0b0c0d0e0f";
+  e.pinVerifier = "533314102562c3cbd28614139587086794b7a9e4871ecdd4309ff6c212794583";
+  f.cache.upsert(e);
+  f.link.postReplies = {};  // server unreachable: the offline path decides
+  CashierPay::PinVerifier real = [&f](const std::string& uid, const std::string& pin) {
+    return verifyCachedPin(f.cache, uid, pin);
+  };
+  CashierPay pay(f.link, f.clock, f.cache, f.queue, f.settings, real, "CSH-001", 7);
+  PayResult right = pay.pay(request("UID1", 3000, "4610"));
+  CHECK(right.outcome == PayResult::Outcome::OfflineCompleted);
+  CHECK(f.queue.size() == 1);
+
+  CashierPay::PinVerifier wrongCheck = real;
+  CashierPay wrongPay(f.link, f.clock, f.cache, f.queue, f.settings, wrongCheck, "CSH-001", 7);
+  PayResult wrong = wrongPay.pay(request("UID1", 3000, "0000"));
+  CHECK(wrong.outcome != PayResult::Outcome::OfflineCompleted);
+  CHECK(f.cache.find("UID1")->localFailCount == 1);
+}
+
 int main() {
+  testOfflineRefusedWithoutVerifier();
+  testOfflineWithRealVerifier();
   testOnlineSuccessUpdatesCache();
   testDefinitiveDeclineQueuesNothing();
   testInvalidPinReportsAttemptsLeft();

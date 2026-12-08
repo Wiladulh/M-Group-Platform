@@ -173,4 +173,9 @@ bool verifyOfflinePin(const CacheEntry& entry, const std::string& pin) {
   return difference == 0;
 }
 
+bool verifyCachedPin(const MemberCache& cache, const std::string& uid, const std::string& pin) {
+  const CacheEntry* entry = cache.find(uid);
+  return entry != nullptr && verifyOfflinePin(*entry, pin);
+}
+
 }  // namespace mgroup

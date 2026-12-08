@@ -382,3 +382,9 @@ Spec dan dokumen:
 ## P18-h — SAWarning distinct()
 
 - `app/routers/admin_settings.py`: `select(distinct(AuditLog.action))` diganti `select(AuditLog.action).distinct()`. Suite penuh lulus, dan tidak ada lagi SAWarning distinct.
+
+## Keputusan v1.6 (2026-12-08)
+
+- Sensor foto Vending: satu unit untuk semua slot, opsional per perangkat (`has_drop_sensor`). Tidak terdeteksi dalam 3 detik = `failed` dan refund otomatis. Risiko diterima owner. Pin GPIO belum ditentukan. Trial and error, dapat dievaluasi ulang.
+- Reboot saat `PENDING_DISPENSE`: refund otomatis 2 menit tetap berjalan.
+- A-01: `/api/v1/payments` hanya untuk perangkat cashier (403 untuk vending). Spec v1.6 PR #67, perbaikan server di PR berikutnya.

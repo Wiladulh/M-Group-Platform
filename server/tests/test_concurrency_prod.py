@@ -87,12 +87,12 @@ def _seed(factory, *, slot_stock, balance):
         return member.id, device.id
 
 
-def _device_auth(device_pk):
+def _device_auth(device_pk, device_type="vending"):
     return DeviceAuthInfo(
         id=device_pk,
         device_id="VND-001",
         name="VND-001",
-        type="vending",
+        type=device_type,
         config_json='{"offline_enabled":true}',
         slot_count=5,
         reported_mode="vending",
@@ -202,7 +202,7 @@ def test_status_change_cannot_commit_inside_debit_window(prod_db, monkeypatch, f
                 if flow == "payment":
                     PaymentService(session).process_payment(
                         session,
-                        _device_auth(device_pk),
+                        _device_auth(device_pk, "cashier"),
                         PaymentRequest(
                             txn_uuid="window-race-1",
                             uid=UID,

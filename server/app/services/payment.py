@@ -120,6 +120,14 @@ class PaymentService:
         device_auth: DeviceAuthInfo,
         payload: PaymentRequest,
     ) -> PaymentResponse:
+        # Spec v1.6 (17 nomor 37): direct payments are a cashier flow. A vending device pays
+        # through /api/v1/vending/payments, which reserves stock and dispenses the product.
+        if device_auth.type != "cashier":
+            raise DomainError(
+                code="VALIDATION_ERROR",
+                status_code=403,
+                details={"detail": "Endpoint ini hanya untuk perangkat cashier"},
+            )
         now = _utc_now()
         _check_clock(payload.ts, now)
         card, member = _load_card_member(session, payload.uid)

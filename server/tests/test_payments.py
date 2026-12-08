@@ -395,3 +395,40 @@ def test_status_change_between_pin_check_and_debit_is_rejected(
     assert response.json()["error"]["code"] == code
     with cashier["factory"]() as session:
         assert session.scalars(select(Transaction).where(Transaction.type == "PAYMENT")).all() == []
+
+
+def test_vending_device_cannot_pay_through_cashier_endpoint(cashier):
+    """Spec v1.6 (17 nomor 37): a vending token must not debit a member via /api/v1/payments."""
+    vending_token = generate_device_token()
+    with cashier["factory"].begin() as session:
+        session.add(
+            Device(
+                device_id="VND-001",
+                name="VND-001",
+                type="vending",
+                reported_mode="vending",
+                slot_count=5,
+                token_hash=hash_device_token(vending_token),
+                status="ACTIVE",
+                config_json='{"offline_enabled":true}',
+            )
+        )
+    vending_headers = {"Authorization": f"Bearer {vending_token}", "X-Device-Id": "VND-001"}
+
+    response = cashier["client"].post(
+        "/api/v1/payments", json=payment_body(txn_uuid="vend-misuse-1"), headers=vending_headers
+    )
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    with cashier["factory"]() as session:
+        assert session.get(Member, cashier["member_id"]).balance == 20_000
+        assert (
+            session.scalar(select(Transaction.id).where(Transaction.txn_uuid == "vend-misuse-1"))
+            is None
+        )
+
+    # Balance check stays available to vending (the B button on the vending screen).
+    check = cashier["client"].post(
+        "/api/v1/balance-check", json=balance_body(), headers=vending_headers
+    )
+    assert check.status_code == 200

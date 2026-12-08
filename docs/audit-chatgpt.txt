@@ -51,8 +51,9 @@ A. SERVER DAN KONSISTENSI TRANSAKSI
 
 A-01 — Keputusan otorisasi endpoint pembayaran Cashier/Vending
 Prioritas: P0
-Status dari progress: OPEN — keputusan pemilik masih diperlukan/dicatat belum
-diputuskan.
+Status: IMPLEMENTED (VERIFIED-API untuk jalur pembayaran). Keputusan owner v1.6: hanya
+perangkat cashier boleh memakai /api/v1/payments. Bukti: test_vending_device_cannot_pay_through_cashier_endpoint.
+Belum: tes Device ID tidak cocok untuk setiap endpoint.
 
 Masalah:
 Progress mencatat belum ada keputusan final apakah route pembayaran Cashier

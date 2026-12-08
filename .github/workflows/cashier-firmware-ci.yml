@@ -7,6 +7,10 @@ on:
       - feature/cashier-websocket-binding
       - main
 
+concurrency:
+  group: cashier-firmware-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

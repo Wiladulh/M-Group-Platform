@@ -130,13 +130,16 @@ static PayInput request(const std::string& uid, int64_t amount, const std::strin
 
 static void testOnlineSuccessUpdatesCache() {
   Fixture f;
-  f.cache.upsert(member("UID1", 10000, 5000));
+  CacheEntry cached = member("UID1", 10000, 5000);
+  cached.localFailCount = 2;
+  f.cache.upsert(cached);
   f.link.postReplies = {ok(7000)};
   CashierPay pay = f.make();
   PayResult r = pay.pay(request("UID1", 3000));
   CHECK(r.outcome == PayResult::Outcome::Completed);
   CHECK(r.balanceAfter == 7000);
   CHECK(f.cache.find("UID1")->balanceSnapshot == 7000);
+  CHECK(f.cache.find("UID1")->localFailCount == 0);
   CHECK(f.queue.size() == 0);
 }
 

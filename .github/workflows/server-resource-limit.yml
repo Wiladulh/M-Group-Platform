@@ -76,13 +76,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          disk_limit_bytes=1073741824
+          image_bytes=$(docker image inspect --format '{{.Size}}' mgroup-server:resource-test)
+          writable_limit_mb=$(((disk_limit_bytes - image_bytes) / 1048576))
+          if [ "$writable_limit_mb" -lt 1 ]; then
+            echo "Production image leaves no usable space within the 1 GiB disk target."
+            exit 1
+          fi
+          echo "Production image: $image_bytes bytes; writable-layer quota: ${writable_limit_mb} MiB"
           docker run -d \
             --name mgroup-resource-test \
             --cpus=2 \
             --memory=250m \
             --memory-swap=250m \
             --pids-limit=128 \
-            --storage-opt size=1G \
+            --storage-opt size=${writable_limit_mb}M \
             -p 127.0.0.1:8000:8000 \
             -e APP_ENV=production \
             -e ADMIN_USERNAME=admin \
@@ -94,7 +102,7 @@ jobs:
             -e DATABASE_URL=sqlite:////app/server/data/mgroup.db \
             -e MEDIA_DIR=/app/server/data/media \
             mgroup-server:resource-test || {
-              echo "::warning::Docker storage driver does not support a 1 GiB writable-layer quota. CPU/RAM limits will still be enforced; disk usage will be measured and checked against 1 GiB."
+              echo "::warning::Docker storage driver does not support a combined 1 GiB disk quota. CPU/RAM limits will still be enforced; disk usage will be measured and checked against 1 GiB."
               docker run -d \
                 --name mgroup-resource-test \
                 --cpus=2 \

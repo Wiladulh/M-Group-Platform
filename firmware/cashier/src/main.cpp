@@ -696,12 +696,13 @@ void setupHardware() {
 void setup() {
   Serial.begin(115200);
   delay(100);
-  preferences.begin("mg-cashier", false);
+  const bool preferencesReady = preferences.begin("mg-cashier", false);
+  if (!preferencesReady) Serial.println("NVS unavailable; automatic filesystem format disabled");
   baseUrl = preferences.getString("server_url", "");
   deviceId = preferences.getString("device_id", "");
   deviceToken = preferences.getString("device_token", "");
   caCertificate = preferences.getString("tls_ca", "");
-  const bool freshNvs = preferences.getUInt("boot_count", 0) == 0;
+  const bool freshNvs = preferencesReady && preferences.getUInt("boot_count", 0) == 0;
   bootCounter = preferences.getUInt("boot_count", 0) + 1;
   preferences.putUInt("boot_count", bootCounter);
 

@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 dependencies = [
     "fastapi",
     "uvicorn[standard]",
+    "httpx",
     "sqlalchemy>=2",
     "alembic",
     "pydantic>=2",

@@ -490,3 +490,208 @@ BATASAN AUDIT INI
 - Tidak ada perubahan kode aplikasi dilakukan sebagai bagian dari audit ini.
 
 Akhir dokumen.
+
+============================================================
+AUDIT LANJUTAN — UJI SERVER PADA BATAS SUMBER DAYA MINIMUM
+============================================================
+
+Tanggal: 2026-12-08
+Repository: https://github.com/Wiladulh/M-Group-Platform
+Branch pengujian: test/server-resource-2core-250mb-1gb
+PR: https://github.com/Wiladulh/M-Group-Platform/pull/64
+Base PR: feature/cashier-operator-topup
+Commit hasil pengujian: e27bf394532ef538965d17d923b1bb463a69ff54
+Status main: tidak diubah.
+
+TUJUAN
+------
+Menguji apakah server dapat dibangun dan dijalankan dengan batas:
+- CPU: 2 core.
+- RAM: 250 MiB (container memory limit).
+- Disk: target total 1 GiB untuk image + writable layer.
+- Pengujian HTTP lokal di dalam GitHub Actions; tidak melakukan deployment
+  publik dan tidak menghubungkan ESP32 fisik.
+
+TEMUAN YANG DITEMUKAN SAAT PENGUJIAN
+------------------------------------
+
+TEMUAN R1 — DEPENDENCY PRODUKSI httpx TIDAK TERDAFTAR
+Prioritas: P1 — menghalangi startup server.
+Status: DIPERBAIKI PADA BRANCH PENGUJIAN; CI PASS.
+
+Bukti:
+- Docker image berhasil dibangun.
+- Migrasi Alembic berhasil dijalankan sampai revisi 0009.
+- Saat Uvicorn mengimpor aplikasi, startup gagal karena modul httpx tidak
+  tersedia.
+- server/app/services/alerts.py mengimpor httpx.
+- server/pyproject.toml sebelumnya hanya mencantumkan httpx pada optional
+  dependency dev, bukan pada project.dependencies yang dipasang oleh image
+  produksi.
+
+Perbaikan yang dilakukan:
+Menambahkan "httpx" ke daftar [project].dependencies pada
+server/pyproject.toml di branch test/server-resource-2core-250mb-1gb.
+Entri httpx pada optional dependency dev tetap ada; ini tidak menghalangi
+instalasi, meskipun nantinya dapat dirapikan secara terpisah.
+
+Bukti hasil:
+- Image produksi berhasil dibangun.
+- Migrasi database berhasil.
+- FastAPI/Uvicorn berhasil startup.
+- Endpoint /healthz merespons.
+- Smoke test /healthz, /admin/login, dan /docs berhasil.
+- Job runtime pada run 48029420710: SUCCESS.
+- Job lint dan test pada run 48029420710: SUCCESS.
+
+Run:
+https://github.com/Wiladulh/M-Group-Platform/actions/runs/48029420710
+
+Catatan:
+Jangan menganggap semua dependency produksi telah diaudit hanya karena
+masalah httpx ini sudah diperbaiki. Temuan ini hanya membuktikan bahwa
+dependency yang menyebabkan startup failure pada percobaan tersebut telah
+ditambahkan.
+
+HASIL UJI RESOURCE
+------------------
+
+Workflow:
+.github/workflows/server-resource-limit.yml
+
+Container diberi batas CPU 2 core dan RAM 250 MiB, dengan swap container
+dibatasi sama dengan RAM agar tidak memperoleh tambahan swap. PID dibatasi
+128. Container dijalankan dengan konfigurasi APP_ENV=production.
+
+Hasil dari log job runtime:
+- CPU quota: 2 CPUs.
+- RAM limit: 250 MiB.
+- RAM terukur oleh docker stats: 79.63 MiB (31.85% dari limit).
+- CPU sesaat ketika pengukuran: 0.11%.
+- Image Docker: 81,031,637 bytes.
+- Writable layer: 933,888 bytes.
+- Image + writable layer: 81,965,525 bytes (sekitar 78.2 MiB).
+- HTTP requests: 300.
+- Concurrency: 12 worker.
+- Elapsed: 0.26 detik.
+- Mean latency: 10.0 ms.
+- P95 latency: 11.8 ms.
+- Container tetap berjalan setelah request.
+- Pemeriksaan OOMKilled tidak menemukan container mati karena OOM.
+
+Endpoint yang diuji:
+- GET /healthz
+- GET /admin/login
+- GET /docs
+
+Status: PASS untuk smoke test dan beban HTTP ringan pada konfigurasi
+container tersebut.
+
+BATASAN PENTING PADA HASIL DISK
+-------------------------------
+GitHub-hosted runner tidak mendukung writable-layer quota gabungan 1 GiB
+pada Docker storage driver yang digunakan. Workflow mencatat warning,
+menjalankan fallback, lalu mengukur ukuran image + writable layer dan
+memastikan jumlah terukur di bawah 1 GiB.
+
+Karena itu:
+- CPU dan RAM benar-benar diberi limit oleh container.
+- Angka image + writable layer adalah pengukuran footprint saat tes,
+  bukan bukti bahwa seluruh filesystem host/container dibatasi keras
+  menjadi 1 GiB.
+- Belum termasuk seluruh kebutuhan OS host, Docker engine, volume eksternal,
+  backup, log yang disimpan di luar writable layer, dan ruang operasi disk.
+- Target disk 1 GiB belum dapat dinyatakan sebagai hard quota yang berhasil
+  ditegakkan pada runner ini.
+
+HASIL QUALITY CHECK DAN TEST SUITE
+----------------------------------
+Run terbaru:
+https://github.com/Wiladulh/M-Group-Platform/actions/runs/48029420710
+
+Hasil:
+- Ruff: PASS ("All checks passed").
+- Bandit: PASS.
+- Pytest: 463 passed in 47.23s.
+- Total coverage: 89.98%.
+- Runtime constrained job: PASS.
+- Kedua job pada run tersebut: SUCCESS.
+
+Perbaikan dependency httpx dan seluruh hasil di atas berada pada branch
+pengujian. Jangan menganggap perubahan sudah masuk main.
+
+KONFIGURASI DATABASE DAN CAKUPAN TRANSAKSI
+------------------------------------------
+Container runtime pada workflow menggunakan SQLite:
+DATABASE_URL=sqlite:////app/server/data/mgroup.db
+
+Log migrasi menunjukkan SQLiteImpl. Oleh sebab itu pengujian ini:
+- Membuktikan aplikasi dapat startup dengan konfigurasi SQLite tersebut.
+- Tidak membuktikan perilaku concurrency/locking PostgreSQL.
+- Tidak membuktikan konfigurasi PostgreSQL produksi.
+- Tidak menjalankan transaksi Cashier end-to-end.
+- Tidak menguji autentikasi perangkat ESP32, WebSocket perangkat, retry,
+  idempotensi pembayaran, top-up, offline queue, atau sinkronisasi ledger
+  melalui firmware fisik.
+
+463 pytest adalah hasil test suite server pada job quality, bukan berarti
+463 test tersebut dijalankan di dalam container dengan limit RAM 250 MiB.
+Hanya job constrained-runtime yang memakai limit resource tersebut.
+
+KESIMPULAN YANG DIDUKUNG BUKTI
+------------------------------
+1. Dependency httpx yang hilang dari dependency produksi telah diperbaiki
+   pada branch pengujian.
+2. Server berhasil dibangun dan startup pada container dengan batas
+   2 CPU dan 250 MiB RAM.
+3. Smoke test HTTP 300 request dengan 12 worker berhasil.
+4. RAM terukur pada satu snapshot setelah tes adalah 79.63 MiB.
+5. Image + writable layer terukur sekitar 78.2 MiB.
+6. Ruff, Bandit, dan 463 pytest lulus pada run terbaru.
+7. Belum ada bukti bahwa transaksi ESP32 Cashier berhasil pada batas
+   resource tersebut.
+8. Hard disk quota 1 GiB belum ditegakkan oleh Docker storage driver runner;
+   yang lulus hanya pemeriksaan footprint terukur di bawah target.
+
+TINDAKAN LANJUTAN YANG MASIH DIPERLUKAN
+--------------------------------------
+P0 — Sebelum menyatakan server siap untuk pengujian Cashier:
+1. Jalankan skenario transaksi Cashier terhadap server dan database yang
+   dibatasi resource: balance check, payment sukses, saldo tidak cukup,
+   duplicate/retry txn_uuid, top-up, dan pemeriksaan ledger.
+2. Uji kontrak autentikasi perangkat dan WebSocket /ws/device, termasuk
+   hello, ACK, heartbeat, reconnect, dan force_disconnect.
+3. Jalankan integration test memakai PostgreSQL jika PostgreSQL adalah
+   database deployment yang akan dipakai. Jangan menyamakan hasil SQLite
+   dengan PostgreSQL.
+4. Ukur peak RAM, bukan hanya satu snapshot docker stats setelah request.
+   Catat OOM event, CPU, latency p50/p95/p99, throughput, dan error rate.
+5. Uji beban bertahap serta durasi lebih panjang; 300 GET request bukan
+   simulasi beban transaksi nyata.
+
+P1 — Untuk target disk:
+6. Uji pada VM/container runtime yang benar-benar dapat menegakkan disk
+   quota 1 GiB, atau buat volume filesystem berukuran 1 GiB dan ukur
+   penggunaan aktual termasuk database, log, media, dan file sementara.
+7. Tentukan apakah 1 GiB adalah kapasitas seluruh OS + server atau hanya
+   footprint aplikasi. Kedua definisi menghasilkan kebutuhan disk berbeda.
+
+P1 — Untuk deployment:
+8. Audit konfigurasi production env, secret, cookie, HTTPS/WSS, backup,
+   log rotation, restart policy, dan pemulihan database.
+9. Pastikan httpx tidak menjadi satu-satunya dependency yang tertinggal
+   dari daftar production dependencies; audit import runtime terhadap
+   dependency manifest.
+
+JANGAN DIANGGAP SELESAI
+-----------------------
+- PR #64 masih merupakan branch/PR pengujian dan tidak boleh dianggap
+  sudah digabung ke main.
+- Tidak ada pengujian ESP32 fisik.
+- Tidak ada transaksi Cashier end-to-end pada container 250 MiB.
+- Tidak ada validasi PostgreSQL dalam constrained-runtime job.
+- Tidak ada hard disk quota 1 GiB yang berhasil diterapkan pada runner.
+- Hasil latency hanya untuk 300 GET request sederhana di GitHub-hosted
+  runner; bukan estimasi pasti latency pada PC target.
+
+Akhir catatan pengujian resource 2026-12-08.

@@ -522,8 +522,7 @@ Response 200 (`SyncResponse`):
     {"txn_uuid": "CSH-001-1-44-c3d4e5f6", "status": "ACCEPTED", "reason": null, "balance_after": 92000, "shortfall_id": null}
   ],
   "cache_version": 12,
-  "member_cache_delta": [],
-  "member_cache_removed": []
+  "member_cache_delta": []
 }
 ```
 
@@ -533,7 +532,7 @@ Status per item: `ACCEPTED`, `DUPLICATE` (dianggap sukses), `REJECTED` (dengan `
 Setelah respons:
 1. Hapus item `ACCEPTED` dan `DUPLICATE` dari antrean.
 2. Item `REJECTED`: spec 10.4 hanya menyebut penghapusan `ACCEPTED` dan `DUPLICATE`. Keputusan owner: `REJECTED` juga dihapus agar tidak diulang terus, dan dicatat di log serial. Server sudah mencatatnya di `shortfall_records` atau antrean bermasalah.
-3. Terapkan `member_cache_delta` (upsert) dan `member_cache_removed` (hapus). Lihat 12.10.
+3. Respons server saat ini hanya mengirim `member_cache_delta`, tanpa tombstone. Setelah sync, firmware mengambil snapshot penuh `GET /api/v1/device/member-cache?since=0` agar UID yang sudah tidak aktif/terhapus ikut dibuang.
 4. Reset `offline_spent_local`.
 5. Simpan `last_sync_ts`.
 
@@ -565,16 +564,14 @@ Response 200 (`MemberCacheResponse`):
       "pin_salt": "000102...0f",
       "local_fail_count": 0
     }
-  ],
-  "removed": [{"uid": "F0F0F0F0", "entry_version": 11}]
+  ]
 }
 ```
 
 Aturan:
-- `pin_verifier` dan `pin_salt` berisi hex. Jika null, entri tidak boleh dipakai untuk PIN offline (rule 3).
-- `local_fail_count` dari server selalu 0. Perangkat mempertahankan hitungannya sendiri saat delta berikutnya
-  datang dengan credential yang sama (`MemberCache::upsert`).
-- `removed` berisi tombstone. Hapus UID hanya jika `entry_version` lokal `<=` nilai tombstone.
+- `pin_verifier` dan `pin_salt` berupa string hex. String kosong berarti verifier tidak tersedia dan entri tidak boleh dipakai untuk PIN offline (rule 3).
+- `local_fail_count` mencerminkan `card.pin_fail_count` di server; nilainya tidak selalu 0. Jika credential sama, `MemberCache::upsert` mempertahankan nilai maksimum antara hitungan lokal dan server.
+- Implementasi server saat ini tidak mengirim tombstone dan hanya mengembalikan kartu aktif. Firmware meminta `since=0` untuk snapshot penuh, lalu menghapus UID lokal yang tidak muncul dalam snapshot.
 - Maksimal 100 entri (`kCapacity`).
 - Simpan `cache/members.bin` atomically (tulis `.tmp`, lalu rename). Simpan versi bersama entri (`V|version`) (spec 10.1, dan keputusan di ASSUMPTIONS).
 
@@ -656,6 +653,7 @@ Mode scanner: `bind.start` diterima saat state `MAIN` dan tidak ada transaksi. P
 | 4 | Mode binding di server `NEW_CARD`, `REPLACE_CARD`, `PIN_ONLY`. Spec menulis label Indonesia | Tidak perlu keputusan | Firmware memakai nilai enum server dan memetakan ke teks layar |
 | 5 | Penghapusan item `REJECTED` dari antrean | Disetujui owner | Item `REJECTED` dihapus dari antrean dan dicatat di log serial |
 | 6 | `force_disconnect` belum punya perilaku di spec | Disetujui owner | Perilaku di bagian 13.4 |
+| 7 | Schema cache server tidak menyediakan `removed`; verifier kosong dikirim sebagai string kosong; `local_fail_count` berasal dari `card.pin_fail_count` | Mengikuti implementasi server | Firmware memakai snapshot penuh `since=0` pada setiap refresh, menghapus UID lokal yang tidak ada, dan mempertahankan maksimum local/server PIN failure count. `SyncResponse` mengirim `member_cache_delta` tanpa `member_cache_removed`. |
 
 ## 15. Build, uji, dan penerimaan
 

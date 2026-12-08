@@ -708,3 +708,426 @@ terkait, perubahan pengujian dipindahkan secara terisolasi ke branch
 test/server-resource-main yang dibuat dari main. Workflow di branch terisolasi
 menargetkan pull_request ke main. Hasil CI porting harus diperiksa ulang
 sebelum PR porting digabungkan.
+
+============================================================
+AUDIT LANJUTAN — WEBUI, TRANSAKSI CASHIER, DAN VENDING
+============================================================
+
+Tanggal pemeriksaan: 2026-12-08
+Branch acuan: main
+Spesifikasi acuan: m-group-platform-spec.md v1.5, khususnya §14 (WebUI),
+§6 (Cashier), §9 (Vending), §10 (offline), §11–13 (komunikasi perangkat),
+dan §16 (acceptance criteria).
+Dokumen pendukung yang diperiksa:
+- docs/PROGRESS.md
+- docs/WEBUI.md
+- docs/API.md
+- m-group-platform-spec.md
+
+RUANG LINGKUP DAN BATAS KESIMPULAN
+---------------------------------
+Bagian ini adalah audit dokumentasi dan pemeriksaan status implementasi
+berdasarkan file di branch main. Ini bukan hasil menjalankan browser,
+Playwright, simulator terhadap server hidup, atau ESP32 fisik.
+
+Status "sudah diimplementasikan" di bawah berarti tercatat pada progress
+atau dokumentasi proyek. Status tersebut TIDAK otomatis membuktikan bahwa
+seluruh interaksi UI, integrasi antar-komponen, dan alur perangkat sudah
+lulus pengujian end-to-end.
+
+RINGKASAN
+---------
+1. Kerangka menu utama WebUI sudah didokumentasikan: Dashboard, Member,
+   Top Up, Transactions, Cashier, Vending, Reports, dan Settings.
+2. Dashboard sudah memiliki implementasi kartu, grafik, aktivitas, status
+   perangkat, dan refresh fragmen HTMX. Progress masih mencatat beberapa
+   kekurangan pada alert dan informasi status perangkat.
+3. docs/WEBUI.md menyatakan Dashboard pernah diverifikasi visual pada
+   viewport 1280 px. Screenshot semua menu pada 1280 px dan 390 px belum
+   tersedia; verifikasi mobile menyeluruh belum terbukti.
+4. Beberapa fungsi WebUI masih tercatat tertunda, antara lain pencarian
+   live, Activity per perangkat, indikator PIN terkunci yang eksplisit,
+   riwayat sinkronisasi/perbandingan versi perangkat, dan antrean bermasalah
+   pada alert Dashboard.
+5. Server memiliki pengujian otomatis untuk sebagian kontrak transaksi
+   Cashier dan Vending. Ini bukan bukti firmware Cashier/Vending telah
+   bertransaksi terhadap server nyata.
+6. Firmware Cashier baru memiliki sebagian logika alur pembayaran yang
+   diuji pada host. Adaptor HTTP, layar, NFC, keypad, dan integrasi ESP32
+   belum selesai menurut progress.
+7. Firmware Vending belum memiliki state machine dan glue ESP32 lengkap.
+   Pengujian native firmware-common tidak sama dengan pengujian firmware
+   Vending yang terhubung ke server.
+8. Karena itu, WebUI dan server belum boleh diberi status "seluruh fitur
+   teruji" atau "siap production" hanya berdasarkan CI server yang hijau.
+
+A. TEMUAN WEBUI DAN INSTRUKSI PENAMBAHAN
+---------------------------------------
+
+WEBUI-01 — INVENTARIS FITUR PER MENU BELUM MENJADI CHECKLIST ACCEPTANCE
+Prioritas: P1 — tinggi
+Status: DOKUMENTASI MENU ADA; CHECKLIST VERIFIKASI MENYELURUH BELUM ADA.
+
+Bukti:
+- docs/WEBUI.md mencantumkan delapan menu utama beserta route dan ringkasan.
+- Dokumen tersebut menyatakan screenshot per menu pada viewport 1280 px
+  dan 390 px belum diambil.
+- Hanya Dashboard yang dinyatakan sudah diverifikasi visual pada 1280 px.
+- Spec §14 adalah sumber kebenaran lengkap untuk isi dan perilaku WebUI.
+
+Instruksi penambahan:
+Buat checklist acceptance per halaman berdasarkan setiap butir spec §14.
+Jangan hanya memeriksa halaman dapat dibuka. Untuk setiap menu, checklist
+harus mencakup:
+- halaman dapat dibuka dan memuat data yang benar;
+- aksi utama (create, read, update, delete/disable jika memang diizinkan
+  oleh spec) berjalan dan hasilnya terlihat;
+- validasi field wajib, format, batas nominal, dan pesan error;
+- filter, pencarian, sorting, paginasi, serta ekspor jika disyaratkan;
+- loading, empty state, error state, dan konfirmasi aksi destruktif;
+- otorisasi sesi admin dan proteksi CSRF untuk aksi mutasi;
+- tampilan desktop 1280 px dan mobile 390 px;
+- tidak ada horizontal overflow, tombol tertutup, tabel tidak dapat
+  digunakan, atau dialog keluar dari viewport.
+
+Menu yang wajib masuk checklist:
+1. Login/logout dan manajemen sesi.
+2. Dashboard.
+3. Member dan detail member.
+4. Top Up dan reversal.
+5. Transactions dan ekspor.
+6. Cashier, detail perangkat, dan operator.
+7. Vending, detail mesin, produk, slot, stok, dan media produk.
+8. Reports dan ekspor.
+9. Settings, profil/password, parameter, informasi sistem, dan audit log.
+
+Output wajib:
+- docs/WEBUI.md memuat tabel checklist per halaman dan statusnya.
+- Simpan screenshot aktual per menu pada 1280 px dan 390 px sebagai artefak
+  CI atau dokumentasi yang dapat ditinjau.
+- Setiap item hanya boleh diberi PASS jika assertion otomatis atau bukti
+  manual yang dapat direproduksi tersedia. Jangan menandai PASS hanya
+  karena route mengembalikan HTTP 200.
+
+WEBUI-02 — DASHBOARD: ALERT DAN STATUS PERANGKAT BELUM LENGKAP
+Prioritas: P1
+Status: SEBAGIAN SUDAH DIIMPLEMENTASIKAN; SISA FITUR TERCATAT DI PROGRESS.
+
+Bukti dari docs/PROGRESS.md:
+- P16-c menambahkan kartu, empat grafik, Recent Activity, status perangkat,
+  dan refresh HTMX.
+- Progress mencatat antrean bermasalah belum disertakan dalam alert.
+- Progress juga mencatat durasi sejak status perangkat berubah belum ada.
+
+Instruksi penambahan:
+- Tambahkan alert untuk antrean sinkronisasi bermasalah sesuai definisi
+  status dan sumber data yang sudah ada; jangan menghitung ulang dengan
+  query berbeda yang tidak konsisten.
+- Tampilkan durasi sejak perubahan status perangkat (online/offline)
+  menggunakan timestamp server yang menjadi sumber kebenaran.
+- Pastikan alert mengarah ke halaman/detail yang relevan dan tidak
+  menampilkan alert bernilai nol.
+- Uji perubahan status, pemulihan status, dan penghilangan alert setelah
+  masalah diselesaikan.
+- Uji refresh fragmen HTMX tanpa merusak event handler, filter, atau state
+  interaksi halaman.
+
+WEBUI-03 — DETAIL PERANGKAT: ACTIVITY DAN RIWAYAT SINKRONISASI
+Prioritas: P1
+Status: BELUM SELESAI MENURUT DAFTAR TERTUNDA.
+
+Bukti:
+docs/PROGRESS.md mencatat Tab Activity per perangkat, pencarian live HTMX,
+riwayat pending_sync_log, dan perbandingan versi per perangkat sebagai
+pekerjaan tertunda.
+
+Instruksi penambahan:
+- Tambahkan Tab Activity pada detail perangkat yang menampilkan event
+  komunikasi dan aktivitas yang relevan untuk device tersebut.
+- Tambahkan riwayat sinkronisasi dari pending_sync_log dengan waktu,
+  batch/device, jumlah diterima/ditolak, serta alasan penolakan yang aman
+  ditampilkan.
+- Tampilkan versi cache/katalog yang diketahui server dan versi terakhir
+  yang dilaporkan perangkat; bedakan "belum diketahui" dari "tidak sinkron".
+- Tambahkan pencarian live dengan debounce dan pembatalan request lama
+  agar hasil query sebelumnya tidak menimpa query terbaru.
+- Batasi hasil/paginasi di server; jangan mengirim seluruh riwayat ke browser.
+- Pastikan semua query dibatasi ke perangkat yang sedang dibuka dan
+  memerlukan sesi admin.
+
+WEBUI-04 — STATUS PIN TERKUNCI HARUS EKSPLISIT
+Prioritas: P1
+Status: BELUM SELESAI MENURUT DAFTAR TERTUNDA.
+
+Bukti:
+docs/PROGRESS.md menyatakan tampilan PIN "Terkunci" belum ada; saat ini
+hanya status LOCKED yang tersedia.
+
+Instruksi penambahan:
+- Tampilkan label status yang jelas pada kartu/member yang terkunci.
+- Bedakan status kartu LOCKED, INACTIVE, REPLACED, dan status member
+  SUSPENDED; jangan menyatukannya menjadi satu label generik.
+- Tampilkan tindakan yang tersedia sesuai aturan spec dan alasan/masa
+  lockout jika data tersebut memang tersedia.
+- Jangan menampilkan PIN, verifier, salt, atau secret lain pada WebUI.
+- Tambahkan tes bahwa status yang tampil sesuai status server setelah
+  perubahan dan setelah halaman dimuat ulang.
+
+WEBUI-05 — VALIDASI AKSI MUTASI DAN KONSISTENSI DATA
+Prioritas: P1
+Status: PERLU DILIPUT CHECKLIST DAN TEST PER HALAMAN.
+
+Instruksi penambahan:
+- Uji form create/edit untuk Member, Top Up, operator, produk, slot,
+  pengaturan, dan semua entitas yang memiliki form mutasi sesuai spec.
+- Uji nilai kosong, terlalu panjang, format tidak valid, nilai batas,
+  nominal Rupiah non-integer, serta ID/entitas yang sudah tidak aktif.
+- Uji konfirmasi untuk reversal, suspend, penggantian kartu, perubahan
+  stok, pencabutan device, dan aksi destruktif lain yang memang tersedia.
+- Setelah aksi berhasil, verifikasi perubahan tersimpan di database dan
+  tercermin pada daftar, detail, Dashboard, audit log, serta push WebSocket
+  jika spesifikasi mensyaratkannya.
+- Setelah aksi gagal, pastikan tidak ada perubahan parsial.
+
+WEBUI-06 — RESPONSIVE, AKSESIBILITAS, DAN KETAHANAN UI
+Prioritas: P2
+Status: BELUM DIVERIFIKASI MENYELURUH.
+
+Instruksi penambahan:
+- Verifikasi seluruh menu pada 1280 px dan 390 px menggunakan Playwright.
+- Uji keyboard focus, label input, pesan validasi, dialog, dan navigasi.
+- Uji empty state, dataset panjang, teks panjang, nama produk panjang,
+  tabel dengan banyak kolom, serta kegagalan jaringan saat HTMX request.
+- Pastikan Chart.js dan HTMX memakai aset lokal yang disediakan proyek;
+  jangan menambah ketergantungan CDN runtime.
+- Tambahkan screenshot dan assertion layout ke CI tanpa menjadikan
+  screenshot sebagai satu-satunya bukti fungsional.
+
+B. TEMUAN PENGUJIAN TRANSAKSI CASHIER
+------------------------------------
+
+TX-CASHIER-01 — SERVER TEST DAN SIMULATOR BELUM SAMA DENGAN FIRMWARE E2E
+Prioritas: P0 sebelum uji perangkat fisik
+Status: SERVER/LOGIKA HOST SUDAH DIUJI SEBAGIAN; INTEGRASI FIRMWARE BELUM.
+
+Bukti dari docs/PROGRESS.md:
+- P15-j menambahkan simulator pembayaran online dan offline sync.
+  Pengujian in-process mencakup urutan offline_ts, shortfall, retry batch,
+  idempotensi txn_uuid pembayaran online, dan PIN salah.
+- P17-b mengimplementasikan sebagian alur pembayaran Cashier manual
+  dengan ServerLink dan Clock sebagai antarmuka. Host test mencakup
+  retry 15 detik, pemeriksaan status transaksi, PIN lokal, dan kartu
+  nonaktif.
+- Progress P17-b secara eksplisit menyatakan adaptor HTTP ke server nyata,
+  layar, NFC, keypad, dan PBKDF2 pada ESP32 belum ada.
+- P18-f dan P18-g menguji primitive PIN serta aturan penolakan PIN offline
+  di host, tetapi glue ESP32 belum ada.
+
+Instruksi penambahan:
+Selesaikan lapisan integrasi Cashier dalam urutan berikut:
+1. Implementasikan adaptor HTTP yang memakai kontrak aktual server
+   (/api/v1/payments, /api/v1/transactions/{txn_uuid},
+   /api/v1/topups, /api/v1/balance-check, dan endpoint sync yang relevan).
+2. Pastikan semua request memakai autentikasi device, X-Device-Id,
+   timestamp, dan payload persis sesuai docs/API.md. Jangan membuat
+   endpoint atau field baru hanya untuk menyesuaikan firmware.
+3. Implementasikan persistensi antrean dan cache pada LittleFS/NVS dengan
+   pemulihan setelah reboot, batas kapasitas, CRC, dan aturan validasi
+   firmware-common.
+4. Hubungkan keypad, NFC, layar, buzzer/indikator, dan state machine
+   Cashier ke alur transaksi yang sudah diuji di host.
+5. Implementasikan verifikasi PIN online/offline sesuai kontrak server
+   dan verifier PBKDF2 firmware-common. Ukur waktu PBKDF2 pada target ESP32.
+6. Pastikan cek saldo, top-up, binding, dan fitur online-only lainnya tidak
+   diam-diam memakai cache ketika server tidak tersedia. Sesuai keputusan
+   spec v1.5, cek saldo adalah online-only.
+7. Tambahkan test integrasi adaptor terhadap server test yang sebenarnya,
+   bukan hanya mock ServerLink.
+
+Skenario acceptance Cashier minimum:
+- Pembayaran online sukses: satu debit, satu ledger, saldo akhir benar.
+- Saldo tidak cukup: ditolak, tidak ada debit.
+- PIN salah dan lockout: counter/status benar, tidak ada debit.
+- Kartu INACTIVE/LOCKED/REPLACED dan member SUSPENDED: ditolak.
+- Timeout setelah server commit: retry dengan txn_uuid yang sama tidak
+  membuat debit kedua; GET status digunakan sebelum menyimpulkan gagal.
+- UUID sama dengan payload berbeda: konflik ditangani sesuai API.
+- Top-up operator: operator aktif dan terikat ke Cashier, PIN operator,
+  PIN member, nominal kelipatan Rp1.000, dan satu CREDIT ledger.
+- Top-up retry/timeout: tidak ada kredit ganda.
+- Offline payment: hanya jika offline_enabled dan semua aturan §10
+  terpenuhi; nominal maksimum, allowance, PIN verifier, dan status kartu
+  diuji. Sync menghasilkan ACCEPTED/REJECTED yang cocok dengan ledger.
+- Reboot saat antrean berisi transaksi: antrean pulih dan transaksi tidak
+  hilang atau diproses dua kali.
+- Device revoke/key rotation: koneksi diputus dan perangkat tidak dapat
+  melanjutkan transaksi dengan kredensial lama.
+
+C. TEMUAN PENGUJIAN TRANSAKSI VENDING
+------------------------------------
+
+TX-VENDING-01 — API VENDING SUDAH MEMILIKI TEST, FIRMWARE E2E BELUM
+Prioritas: P0 sebelum uji perangkat fisik
+Status: SERVER API DIUJI; IMPLEMENTASI PERANGKAT BELUM LENGKAP.
+
+Bukti:
+- Progress P15-b mencatat pengujian API vending untuk pembayaran,
+  dispense berhasil, dan kegagalan dispense/refund.
+- docs/API.md mendefinisikan catalog, vending payment, dispense-result,
+  media produk, stok tersedia, dan versi katalog.
+- Progress P18-f/P18-g belum menyatakan jalur vending memakai verifikasi
+  PIN offline yang sama.
+- Daftar tertunda menyatakan state machine Vending, glue ESP32, WiFi,
+  WebSocket, HTTP, batch sync, provisioning, dan platformio.ini belum ada.
+- Sinkronisasi offline belum mengurangi stok vending dan catalog.changed
+  via WebSocket belum dikirim, menurut daftar tertunda.
+
+Instruksi penambahan:
+1. Implementasikan state machine Vending yang mengikuti spec §9; pisahkan
+   tahapan validasi pembayaran, instruksi dispense, hasil dispense,
+   timeout/unknown result, refund, dan pemulihan setelah reboot.
+2. Implementasikan adaptor HTTP untuk catalog, vending payment,
+   dispense-result, media, heartbeat, dan offline sync sesuai docs/API.md.
+3. Terapkan harga dari server; firmware tidak boleh menjadi sumber harga.
+4. Implementasikan kontrol motor/aktuator dengan batas waktu, sensor/umpan
+   balik dispense, dan hasil ok/failed yang hanya dikirim setelah kondisi
+   fisik dapat dipastikan. Jika hasil tidak diketahui, jangan mengirim
+   failed secara spekulatif karena dapat memicu refund saat barang mungkin
+   sudah keluar.
+5. Persist transaksi PENDING_DISPENSE dan txn_uuid sebelum/selama operasi
+   kritis sehingga reboot tidak mengakibatkan dispense atau debit ganda.
+6. Terapkan katalog dan versi katalog, pembaruan slot, gambar produk,
+   serta invalidasi/cache sesuai kontrak. Gambar tidak boleh menghalangi
+   fungsi transaksi jika unduhan gagal.
+7. Terapkan verifikasi PIN offline dan allowance yang sama dengan
+   firmware-common; tambahkan tes khusus Vending, bukan mengasumsikan
+   tes Cashier otomatis mencakup Vending.
+8. Tentukan dan implementasikan aturan stok untuk transaksi offline.
+   Sinkronisasi offline harus memperbarui stok dan hasil dispense secara
+   konsisten. Perubahan harus mengikuti spec; jika semantik spec belum
+   cukup jelas, dokumentasikan keputusan sebelum implementasi.
+9. Implementasikan WebSocket hello, ACK, heartbeat, reconnect,
+   force_disconnect, cache.invalidate, dan event katalog sesuai protokol.
+10. Uji pemulihan transaksi pending dan rekonsiliasi stok setelah server
+    atau perangkat restart.
+
+Skenario acceptance Vending minimum:
+- Katalog penuh dan delta; slot kosong, produk nonaktif, stok habis,
+  gambar gagal, serta perubahan versi katalog.
+- Pembayaran online sukses: harga berasal dari server, saldo didebit
+  tepat satu kali, status awal PENDING_DISPENSE.
+- Stok habis/produk nonaktif/PIN salah/saldo kurang: tidak ada debit.
+- Dispense sukses: satu COMPLETED, stok turun tepat satu, tidak ada refund.
+- Dispense gagal: satu DISPENSE_FAILED, stok tidak turun, satu refund penuh.
+- Hasil dispense identik dikirim ulang: idempotent, stok/refund tidak
+  berubah dua kali.
+- Timeout atau reboot setelah debit tetapi sebelum hasil dispense:
+  status dipulihkan/diperiksa, tidak ada debit atau dispense kedua.
+- Dua pembelian bersamaan pada stok terakhir: hanya satu reservasi/
+  transaksi yang boleh berhasil.
+- Offline payment dan offline batch sync: aturan allowance/PIN/status,
+  hasil dispense, stok, dan ledger konsisten.
+- Reconnect WebSocket dan perubahan katalog/cache: perangkat kembali
+  sinkron tanpa kehilangan transaksi pending.
+
+D. TEST MATRIX END-TO-END YANG WAJIB DITAMBAHKAN
+------------------------------------------------
+
+Buat pemisahan eksplisit pada laporan CI agar tidak mencampur jenis bukti:
+
+TINGKAT 1 — UNIT/NATIVE
+- Server service/schema unit tests.
+- firmware-common native tests.
+- Cashier state-machine host tests.
+- Vending state-machine host tests.
+- Sanitizer (ASan/UBSan) untuk kode C++ yang dapat dijalankan di host.
+
+TINGKAT 2 — API INTEGRATION
+- Jalankan server dan database uji.
+- Kirim request menggunakan payload dan autentikasi yang sama dengan
+  firmware.
+- Verifikasi HTTP status, error envelope, database, ledger, saldo, stok,
+  idempotensi, dan audit log.
+- Uji Cashier dan Vending secara terpisah.
+
+TINGKAT 3 — DEVICE SIMULATOR
+- Simulator harus menjalankan state machine dan transport adapter yang
+  sama dengan firmware; jangan membuat simulator kedua yang hanya
+  meniru respons yang diharapkan.
+- Uji timeout, packet loss, reconnect, duplicate request, response hilang,
+  reboot, cache stale, antrean penuh, dan server restart.
+- Simpan log request/response dengan secret disensor dan txn_uuid dapat
+  ditelusuri.
+
+TINGKAT 4 — ESP32 HARDWARE-IN-THE-LOOP
+- Build firmware target yang sebenarnya.
+- Uji WiFi, TLS, REST, WebSocket, NFC, keypad, layar, LittleFS/NVS,
+  aktuator vending, dan power interruption.
+- Catat board, revisi hardware, versi firmware, server commit, konfigurasi,
+  hasil transaksi, dan log serial.
+- Pengujian fisik hanya boleh dinyatakan PASS jika transaksi dapat
+  ditelusuri dari input kartu sampai ledger dan saldo/stok akhir.
+
+TINGKAT 5 — ACCEPTANCE / RELEASE GATE
+- Semua test tingkat sebelumnya yang relevan lulus.
+- Tidak ada transaksi debit/kredit/refund ganda.
+- Saldo tidak pernah negatif.
+- Stok fisik dan stok server dapat direkonsiliasi.
+- Semua transaksi pending memiliki prosedur recovery.
+- CI dan artefak build berasal dari commit yang sama.
+- Firmware Cashier wajib memakai sumber/build artifact yang disediakan
+  proyek firmware-cashier sesuai kontrak sinkronisasi server; jangan
+  mengganti library/protokol dengan implementasi paralel yang tidak
+  kompatibel.
+- Tidak ada klaim "Cashier/Vending siap" hanya dari server pytest atau
+  simulator in-process.
+
+E. URUTAN IMPLEMENTASI YANG DISARANKAN
+--------------------------------------
+
+P0 — Tutup celah integrasi transaksi sebelum perangkat fisik:
+1. Lengkapi adaptor dan integration test Cashier terhadap server.
+2. Lengkapi state machine, adaptor, dan integration test Vending.
+3. Lengkapi protokol WebSocket device dan test hello/ACK/heartbeat/
+   reconnect/force_disconnect/cache.invalidate.
+4. Lengkapi persistensi cache/queue dan recovery setelah reboot.
+5. Pastikan kontrak sync offline, PIN verifier, tombstone, dan stok
+   dipakai konsisten oleh kedua jenis firmware.
+
+P1 — Lengkapi WebUI operasional:
+6. Checklist acceptance semua halaman dan seluruh aksi sesuai spec §14.
+7. Tab Activity, riwayat sync, perbandingan versi perangkat, pencarian live.
+8. Indikator status PIN terkunci dan alert antrean bermasalah.
+9. Durasi status perangkat dan pengujian aksi mutasi lintas halaman.
+10. Playwright desktop/mobile dengan screenshot dan assertion.
+
+P2 — Penguatan rilis:
+11. Uji beban transaksi, reconnect panjang, power loss, dan recovery.
+12. Uji deployment database target dan backup/restore.
+13. Dokumentasikan hasil hardware-in-the-loop dan prosedur operasional.
+
+ATURAN STATUS TEMUAN
+--------------------
+- OPEN: belum ada implementasi atau bukti tes yang memenuhi acceptance.
+- IMPLEMENTED: kode tersedia, tetapi tes acceptance belum cukup.
+- VERIFIED: acceptance test relevan lulus pada lapisan yang disebutkan.
+- BLOCKED: tidak dapat diuji karena dependensi/alat/komponen belum tersedia.
+- CLOSED: seluruh acceptance untuk lingkup temuan lulus dan bukti dicatat.
+
+Setiap status harus menyebut lapisan bukti (unit, API integration, simulator,
+atau hardware). Contoh: "API integration VERIFIED" tidak boleh disingkat
+menjadi "Cashier VERIFIED" jika firmware belum diuji.
+
+BATASAN AUDIT LANJUTAN INI
+--------------------------
+- Audit ini tidak menjalankan browser atau Playwright.
+- Audit ini tidak menjalankan simulator terhadap server hidup pada sesi ini.
+- Audit ini tidak menjalankan transaksi Cashier/Vending end-to-end.
+- Audit ini tidak menguji ESP32 fisik.
+- Status implementasi diambil dari docs/PROGRESS.md, docs/WEBUI.md,
+  docs/API.md, dan spesifikasi; perubahan kode setelah pemeriksaan harus
+  diaudit ulang.
+- Dokumen ini berisi instruksi dan acceptance criteria, bukan klaim bahwa
+  seluruh pekerjaan sudah diimplementasikan.
+
+Akhir audit lanjutan WebUI dan transaksi 2026-12-08.

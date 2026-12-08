@@ -1,48 +1,58 @@
 # M-Group Cashier Firmware
 
-Direktori ini adalah implementasi baru yang terisolasi. Direktori `firmware-cashier/` dan seluruh kode lama di repositori `Wiladulh/M-Group` tidak diubah.
+`firmware/cashier/` adalah adapter perangkat ESP32. Logika transaksi tidak disalin ke direktori ini: translation-unit wrapper mengompilasi langsung sumber dari `firmware-cashier/core/` dan `firmware-common/src/`. Dengan demikian, binary ESP32 memakai implementasi yang sama dengan native test.
 
-## Yang diadopsi
+## Source of truth
 
-- Alur input keypad 4x4 dan pemetaan tombol dari Cashier lama, diselaraskan dengan GPIO final pada `firmware-cashier/include/pins_cashier.h`.
-- Pembacaan UID RC522 memakai library MFRC522.
-- Struktur layar OLED SSD1306 sesuai spesifikasi M-Group-Platform.
-- Identitas transaksi dan retry menggunakan `CashierPay` yang sudah ada di `firmware-cashier/core/`.
-- Cache, antrean, dan kebijakan offline menggunakan sumber `firmware-common/` secara langsung melalui translation-unit wrapper, bukan salinan implementasi.
+- Kontrak dan alur perangkat: `firmware-cashier/SPEC_CASHIER.md`
+- Logika pembayaran dan retry/idempotensi: `firmware-cashier/core/cashier_pay.cpp`
+- Peta GPIO: `firmware-cashier/include/pins_cashier.h`
+- Cache member, kebijakan offline, antrean, CRC, dan PBKDF2: `firmware-common/`
+- Adaptor ESP32: `src/cashier_api.cpp`, `src/cashier_websocket.cpp`, penyimpanan LittleFS, dan `src/main.cpp`
 
-## Kontrak API
+Wrapper sumber bersama:
+- `src/shared_cashier_pay.cpp`
+- `src/shared_mgroup_member_cache.cpp`
+- `src/shared_mgroup_offline_policy.cpp`
+- `src/shared_mgroup_pending_queue.cpp`
+- `src/shared_mgroup_pin_verifier.cpp`
+- `src/shared_mgroup_util.cpp`
 
-Firmware ini hanya menggunakan API v1 yang telah tersedia di server:
+Jangan membuat salinan implementasi logika transaksi di `firmware/cashier/`. Jika aturan transaksi berubah, ubah sumber referensi dan tes host terlebih dahulu.
 
+## API server
+
+Adapter memakai kontrak yang didefinisikan di `firmware-cashier/SPEC_CASHIER.md` dan server:
 - `POST /api/v1/payments`
-- `POST /api/v1/balance-check`
 - `GET /api/v1/transactions/{txn_uuid}`
+- `POST /api/v1/balance-check`
+- `POST /api/v1/topups`
+- `GET /api/v1/device/config`
+- `POST /api/v1/device/heartbeat`
+- `POST /api/v1/device/sync`
+- `GET /api/v1/device/member-cache?since=`
+- WebSocket `/ws/device`
 
-Semua REST request memakai `Authorization: Bearer <device_token>` dan `X-Device-Id`. Body pembayaran menggunakan `txn_uuid`, `uid`, `amount`, `ts`, dan `pin`. Tidak ada endpoint baru yang dibuat.
+Semua REST request memakai `Authorization: Bearer <device_token>` dan `X-Device-Id`. HTTPS memerlukan Root CA yang valid; tidak ada TLS insecure fallback. Top-up operator hanya boleh dikirim melalui HTTPS.
 
-Device ID dan Device Token harus dibuat melalui Admin WebUI dan dimasukkan pada portal setup perangkat. HTTPS ditolak jika Root CA belum dikonfigurasi; tidak ada mode TLS insecure.
+## Build dan tes
 
-## Build
-
-Dari root repositori:
+Dari root repository:
 
 ```bash
-pio run -d firmware/cashier
+make -C firmware-common/test/native test
+make -C firmware-cashier/test/native test
+pio run -d firmware/cashier -e cashier
 ```
 
-Upload:
+CI menjalankan kedua native test sebelum build ESP32. Dependency PlatformIO dipulihkan melalui `Wiladulh/github-actions-library/actions/platformio@v1`; cache hanya optimasi dependency, bukan syarat build.
 
-```bash
-pio run -d firmware/cashier -t upload
-```
+## Status dan batas keselamatan
 
-## Batas implementasi saat ini
+- Pembayaran online, cek saldo, top-up online, dan alur WebSocket binding tersedia di adapter.
+- Cache member terenkripsi menggunakan AES-256-GCM melalui PSA Crypto; PBKDF2 memakai implementasi bersama yang diuji host.
+- Antrean offline disimpan persisten dengan dua snapshot dan CRC. Sync batch maksimum 50 item; hasil `ACCEPTED`, `DUPLICATE`, dan `REJECTED` ditangani sesuai kontrak server.
+- Pembayaran offline tetap dinonaktifkan sampai rekonsiliasi `pin_fail_events` tervalidasi end-to-end. Jangan mengaktifkannya hanya karena cache dan queue sudah tersedia.
+- Build CI bukan pengganti pengujian fisik keypad, RC522, OLED, Wi-Fi, TLS, dan pemulihan listrik mati.
 
-- Build target ini belum diverifikasi oleh CI atau perangkat fisik.
-- Portal setup Wi-Fi memakai WiFiManager. Device ID dan Device Token tetap harus berasal dari server.
-- Alur online pembayaran dan cek saldo tersedia dalam kode.
-- Top-up operator, WebSocket binding/event, sinkronisasi offline persisten LittleFS, cache terenkripsi + PBKDF2 verifier, dan pemulihan antrean belum diimplementasikan. Mode offline sengaja dinonaktifkan agar tidak menerima pembayaran tanpa cache/verifier yang tervalidasi.
-- Konfigurasi server HTTP hanya layak pada LAN tertutup; HTTPS memerlukan CA server yang benar.
-- Tombol D membatalkan layar aktif; menu top-up belum diaktifkan.
-
-Hardware pin map di `include/pins_cashier.h` mengikuti spesifikasi Cashier saat ini. GPIO0 dan GPIO4 adalah pin strap/boot-sensitive sesuai catatan wiring; jangan menekan tombol keypad saat reset/boot.
+GPIO berada hanya di `firmware-cashier/include/pins_cashier.h`. GPIO0 dan GPIO4 sensitif terhadap kondisi boot; jangan menekan keypad saat reset.

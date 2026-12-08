@@ -35,6 +35,12 @@ Adapter memakai kontrak yang didefinisikan di `firmware-cashier/SPEC_CASHIER.md`
 
 Semua REST request memakai `Authorization: Bearer <device_token>` dan `X-Device-Id`. HTTPS memerlukan Root CA yang valid; tidak ada TLS insecure fallback. Top-up operator hanya boleh dikirim melalui HTTPS.
 
+## Partisi flash ESP32 4 MB
+
+`cashier_4mb_ota.csv` menyediakan dua slot OTA masing-masing 1.5625 MiB, LittleFS 768 KiB, NVS, dan coredump. Firmware hasil build saat ini sekitar 1.45 MB, sehingga masih memiliki ruang pengembangan sekitar 185 KiB per slot. Layout ini mensyaratkan flash 4 MB.
+
+Perubahan dari partition table default memindahkan awal LittleFS. Pada perangkat yang pernah menyimpan antrean/cache di layout lama, data LittleFS lama tidak dimigrasikan otomatis. Jangan flash ulang perangkat yang memiliki transaksi offline tertunda sebelum data antrean diamankan. Partisi NVS tetap di offset dan ukuran yang sama.
+
 ## Build dan tes
 
 Dari root repository:

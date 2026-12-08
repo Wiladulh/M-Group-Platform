@@ -648,12 +648,13 @@ Mode scanner: `bind.start` diterima saat state `MAIN` dan tidak ada transaksi. P
 | # | Temuan | Status | Keterangan |
 |---|---|---|---|
 | 1 | `txn_uuid` di sync maksimal 36, di request online sebelumnya 64 | Disetujui owner | Server sekarang memakai 36 di semua request device |
-| 2 | `topup_min` dan `topup_max` tidak ada di `/device/config` | Disetujui owner: dihapus | Dihapus dari server, spec, dan dokumen. Top-up tetap harus kelipatan Rp 1.000. Tidak ada batas atas, jadi validasi nominal hanya bergantung pada aturan itu |
+| 2 | `topup_min` dan `topup_max` tidak ada di `/device/config` | Keputusan owner: dihapus; implementasi server belum mengikuti | `server/app/services/topup.py` masih membaca setting `topup_min`/`topup_max` dengan default Rp5.000/Rp1.000.000. Firmware tidak menebak nilai dinamis; server tetap menjadi validator akhir.
 | 3 | Jam: pay online, balance-check, dan top-up menolak selisih lebih dari 300 detik | Belum diputuskan | Usulan: sinkronkan jam dari `server_time_utc` di `hello_ok` atau `/device/config` bila NTP belum berhasil |
 | 4 | Mode binding di server `NEW_CARD`, `REPLACE_CARD`, `PIN_ONLY`. Spec menulis label Indonesia | Tidak perlu keputusan | Firmware memakai nilai enum server dan memetakan ke teks layar |
 | 5 | Penghapusan item `REJECTED` dari antrean | Disetujui owner | Item `REJECTED` dihapus dari antrean dan dicatat di log serial |
 | 6 | `force_disconnect` belum punya perilaku di spec | Disetujui owner | Perilaku di bagian 13.4 |
 | 7 | Schema cache server tidak menyediakan `removed`; verifier kosong dikirim sebagai string kosong; `local_fail_count` berasal dari `card.pin_fail_count` | Mengikuti implementasi server | Firmware memakai snapshot penuh `since=0` pada setiap refresh, menghapus UID lokal yang tidak ada, dan mempertahankan maksimum local/server PIN failure count. `SyncResponse` mengirim `member_cache_delta` tanpa `member_cache_removed`. |
+| 8 | Batas nominal top-up pada kode server berbeda dari keputusan owner | Belum diselaraskan | Server saat ini menolak nominal di bawah Rp5.000 atau di atas Rp1.000.000 (default, dapat diubah lewat setting), walaupun keputusan owner menyatakan hanya kelipatan Rp1.000 tanpa batas atas. Firmware memvalidasi kelipatan Rp1.000 dan menampilkan error server untuk batas tambahan tersebut. |
 
 ## 15. Build, uji, dan penerimaan
 

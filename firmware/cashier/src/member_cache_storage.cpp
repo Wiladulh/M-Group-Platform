@@ -1,10 +1,9 @@
 #include "member_cache_storage.h"
 
-#include <algorithm>
 #include <cstring>
 #include <string>
-#include <vector>
 #include <utility>
+#include <vector>
 
 #include <Arduino.h>
 #include <LittleFS.h>
@@ -12,7 +11,7 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <esp_system.h>
-#include <mbedtls/gcm.h>
+#include <psa/crypto.h>
 
 namespace {
 constexpr char kCachePath[] = "/member-cache.dat";
@@ -21,6 +20,11 @@ constexpr size_t kNonceSize = 12;
 constexpr size_t kTagSize = 16;
 constexpr size_t kHeaderSize = 4 + kNonceSize + 4;
 constexpr size_t kMaxCacheBytes = 64 * 1024;
+
+psa_status_t initializeCrypto() {
+  static const psa_status_t status = psa_crypto_init();
+  return status;
+}
 
 void writeU32(uint8_t* out, uint32_t value) {
   out[0] = static_cast<uint8_t>(value >> 24);
@@ -41,6 +45,18 @@ bool readAll(File& file, std::vector<uint8_t>& bytes) {
   if (size < kHeaderSize + kTagSize || size > kMaxCacheBytes) return false;
   bytes.resize(size);
   return file.read(bytes.data(), size) == size;
+}
+
+psa_status_t importAesKey(const std::array<uint8_t, 32>& key, psa_key_usage_t usage,
+                          psa_key_id_t& keyId) {
+  psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+  psa_set_key_type(&attributes, PSA_KEY_TYPE_AES);
+  psa_set_key_bits(&attributes, 256);
+  psa_set_key_usage_flags(&attributes, usage);
+  psa_set_key_algorithm(&attributes, PSA_ALG_GCM);
+  const psa_status_t status = psa_import_key(&attributes, key.data(), key.size(), &keyId);
+  psa_reset_key_attributes(&attributes);
+  return status;
 }
 }  // namespace
 
@@ -65,6 +81,7 @@ bool MemberCacheStorage::begin(mgroup::MemberCache& cache) {
     }
   }
   keyStore.end();
+  if (initializeCrypto() != PSA_SUCCESS) return false;
   keyReady_ = true;
 
   if (!LittleFS.exists(kCachePath)) {
@@ -82,54 +99,56 @@ bool MemberCacheStorage::begin(mgroup::MemberCache& cache) {
 
 bool MemberCacheStorage::encrypt(const std::string& plaintext,
                                  std::vector<uint8_t>& output) const {
-  if (!keyReady_ || plaintext.empty() || plaintext.size() > kMaxCacheBytes - kHeaderSize - kTagSize) {
+  if (!keyReady_ || initializeCrypto() != PSA_SUCCESS || plaintext.empty() ||
+      plaintext.size() > kMaxCacheBytes - kHeaderSize - kTagSize) {
     return false;
   }
+
   output.assign(kHeaderSize + plaintext.size() + kTagSize, 0);
   std::memcpy(output.data(), "MGC1", 4);
   uint8_t* nonce = output.data() + 4;
-  esp_fill_random(nonce, kNonceSize);
+  if (psa_generate_random(nonce, kNonceSize) != PSA_SUCCESS) return false;
   writeU32(output.data() + 4 + kNonceSize, static_cast<uint32_t>(plaintext.size()));
 
-  mbedtls_gcm_context context;
-  mbedtls_gcm_init(&context);
-  const int setKey = mbedtls_gcm_setkey(&context, MBEDTLS_CIPHER_ID_AES, key_.data(), 256);
-  int result = setKey;
-  if (result == 0) {
-    result = mbedtls_gcm_crypt_and_tag(
-        &context, MBEDTLS_GCM_ENCRYPT, plaintext.size(), nonce, kNonceSize,
-        output.data(), kHeaderSize,
-        reinterpret_cast<const uint8_t*>(plaintext.data()),
-        output.data() + kHeaderSize,
-        kTagSize, output.data() + kHeaderSize + plaintext.size());
-  }
-  mbedtls_gcm_free(&context);
-  return result == 0;
+  psa_key_id_t keyId = 0;
+  if (importAesKey(key_, PSA_KEY_USAGE_ENCRYPT, keyId) != PSA_SUCCESS) return false;
+  size_t encryptedLength = 0;
+  const psa_status_t status = psa_aead_encrypt(
+      keyId, PSA_ALG_GCM, nonce, kNonceSize, output.data(), kHeaderSize,
+      reinterpret_cast<const uint8_t*>(plaintext.data()), plaintext.size(),
+      output.data() + kHeaderSize, plaintext.size() + kTagSize, &encryptedLength);
+  psa_destroy_key(keyId);
+  return status == PSA_SUCCESS && encryptedLength == plaintext.size() + kTagSize;
 }
 
 bool MemberCacheStorage::decrypt(const std::vector<uint8_t>& input,
                                  std::string& plaintext) const {
-  if (!keyReady_ || input.size() < kHeaderSize + kTagSize ||
-      std::memcmp(input.data(), "MGC1", 4) != 0) return false;
+  if (!keyReady_ || initializeCrypto() != PSA_SUCCESS ||
+      input.size() < kHeaderSize + kTagSize ||
+      std::memcmp(input.data(), "MGC1", 4) != 0) {
+    return false;
+  }
+
   const uint32_t length = readU32(input.data() + 4 + kNonceSize);
-  if (length == 0 || input.size() != kHeaderSize + length + kTagSize) return false;
+  if (length == 0 || length > kMaxCacheBytes - kHeaderSize - kTagSize ||
+      input.size() != kHeaderSize + static_cast<size_t>(length) + kTagSize) {
+    return false;
+  }
 
   std::vector<uint8_t> output(length);
   const uint8_t* nonce = input.data() + 4;
-  const uint8_t* ciphertext = input.data() + kHeaderSize;
-  const uint8_t* tag = ciphertext + length;
-  mbedtls_gcm_context context;
-  mbedtls_gcm_init(&context);
-  const int setKey = mbedtls_gcm_setkey(&context, MBEDTLS_CIPHER_ID_AES, key_.data(), 256);
-  int result = setKey;
-  if (result == 0) {
-    result = mbedtls_gcm_auth_decrypt(
-        &context, length, nonce, kNonceSize, input.data(), kHeaderSize,
-        tag, kTagSize, ciphertext, output.data());
-  }
-  mbedtls_gcm_free(&context);
-  if (result != 0) return false;
-  plaintext.assign(reinterpret_cast<const char*>(output.data()), output.size());
+  const uint8_t* ciphertextAndTag = input.data() + kHeaderSize;
+  psa_key_id_t keyId = 0;
+  if (importAesKey(key_, PSA_KEY_USAGE_DECRYPT, keyId) != PSA_SUCCESS) return false;
+  size_t plaintextLength = 0;
+  const psa_status_t status = psa_aead_decrypt(
+      keyId, PSA_ALG_GCM, nonce, kNonceSize, input.data(), kHeaderSize,
+      ciphertextAndTag, static_cast<size_t>(length) + kTagSize,
+      output.data(), output.size(), &plaintextLength);
+  psa_destroy_key(keyId);
+  if (status != PSA_SUCCESS || plaintextLength != length) return false;
+
+  plaintext.assign(reinterpret_cast<const char*>(output.data()), plaintextLength);
   return true;
 }
 
@@ -153,8 +172,10 @@ bool MemberCacheStorage::loadFile(const char* path, mgroup::MemberCache& cache) 
   decoded.reserve(entries.size());
   for (JsonVariantConst value : entries) {
     if (!value["uid"].is<const char*>() || !value["member_code"].is<const char*>() ||
-        !value["name"].is<const char*>() || !value["pin_verifier"].is<const char*>() ||
-        !value["pin_salt"].is<const char*>() || !value["balance_snapshot"].is<int64_t>() ||
+        !value["name"].is<const char*>() ||
+        !(value["pin_verifier"].is<const char*>() || value["pin_verifier"].is<decltype(nullptr)>()) ||
+        !(value["pin_salt"].is<const char*>() || value["pin_salt"].is<decltype(nullptr)>()) ||
+        !value["balance_snapshot"].is<int64_t>() ||
         !value["snapshot_ts"].is<int64_t>() || !value["offline_allowance"].is<int64_t>() ||
         !value["card_active"].is<bool>() || !value["local_fail_count"].is<uint32_t>() ||
         !value["entry_version"].is<uint64_t>()) return false;
@@ -163,16 +184,20 @@ bool MemberCacheStorage::loadFile(const char* path, mgroup::MemberCache& cache) 
     entry.uid = value["uid"].as<std::string>();
     entry.memberCode = value["member_code"].as<std::string>();
     entry.name = value["name"].as<std::string>();
-    entry.pinVerifier = value["pin_verifier"].as<std::string>();
-    entry.pinSalt = value["pin_salt"].as<std::string>();
+    entry.pinVerifier = value["pin_verifier"].is<const char*>()
+                            ? value["pin_verifier"].as<std::string>() : "";
+    entry.pinSalt = value["pin_salt"].is<const char*>()
+                        ? value["pin_salt"].as<std::string>() : "";
     entry.balanceSnapshot = value["balance_snapshot"].as<int64_t>();
     entry.snapshotTs = value["snapshot_ts"].as<int64_t>();
     entry.offlineAllowance = value["offline_allowance"].as<int64_t>();
     entry.cardActive = value["card_active"].as<bool>();
     entry.localFailCount = value["local_fail_count"].as<uint32_t>();
     entry.entryVersion = value["entry_version"].as<uint64_t>();
-    if (entry.uid.empty() || entry.uid.size() > 32 || entry.pinVerifier.size() != 64 ||
-        entry.pinSalt.size() != 32 || entry.balanceSnapshot < 0 || entry.offlineAllowance < 0) {
+    const bool noVerifier = entry.pinVerifier.empty() && entry.pinSalt.empty();
+    const bool validVerifier = entry.pinVerifier.size() == 64 && entry.pinSalt.size() == 32;
+    if (entry.uid.empty() || entry.uid.size() > 32 || (!noVerifier && !validVerifier) ||
+        entry.balanceSnapshot < 0 || entry.offlineAllowance < 0) {
       return false;
     }
     decoded.push_back(std::move(entry));
@@ -199,8 +224,8 @@ bool MemberCacheStorage::save(const mgroup::MemberCache& cache) {
     value["uid"] = entry.uid;
     value["member_code"] = entry.memberCode;
     value["name"] = entry.name;
-    value["pin_verifier"] = entry.pinVerifier;
-    value["pin_salt"] = entry.pinSalt;
+    value["pin_verifier"] = entry.pinVerifier.empty() ? nullptr : entry.pinVerifier.c_str();
+    value["pin_salt"] = entry.pinSalt.empty() ? nullptr : entry.pinSalt.c_str();
     value["balance_snapshot"] = entry.balanceSnapshot;
     value["snapshot_ts"] = entry.snapshotTs;
     value["offline_allowance"] = entry.offlineAllowance;

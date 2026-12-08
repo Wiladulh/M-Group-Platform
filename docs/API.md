@@ -7,6 +7,8 @@ Ketiga endpoint memerlukan `Authorization: Bearer <device_token>` dan
 
 ## POST /api/v1/payments
 
+> Hanya perangkat bertipe `cashier` (v1.6). Perangkat `vending` menerima 403 dan tidak ada perubahan saldo atau ledger.
+
 Memproses debit ledger online secara atomik. PIN salah menambah counter kartu; percobaan
 ketiga mengunci kartu. Debit, row transaksi, reset counter, dan refresh offline allowance
 berada dalam transaksi yang sama.

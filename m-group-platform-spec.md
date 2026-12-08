@@ -1,5 +1,6 @@
-# M-GROUP PLATFORM: ABSOLUTE SPECIFICATION v1.5
+# M-GROUP PLATFORM: ABSOLUTE SPECIFICATION v1.6
 
+> Revisi v1.6: sensor foto opsional untuk Vending (bagian 9.1, 9.2, 9.5, dan 17 nomor 38) dan otorisasi endpoint pembayaran (bagian 12 dan 17 nomor 37). Keputusan v1.6 bersifat trial and error dan dapat dievaluasi ulang (17 nomor 39).
 > Revisi v1.4: cek saldo hanya online (keputusan pemilik, lihat `docs/ASSUMPTIONS.md`, P18-c). Bagian yang berubah: 6.6, 8, dan 17 baris 1. Semua bagian lain tetap sama dengan v1.3.
 
 You are a senior engineer building this project FROM SCRATCH (no prior code or context). This document is the single source of truth.
@@ -220,7 +221,7 @@ GPIO33-37 used by PSRAM, GPIO19/20 USB: DO NOT USE. All pins in `include/pins_ve
 - Keypad 4x4: Row = 1, 2, 3, 4 (output) | Col = 5, 6, 38, 39 (input internal pull-up). Button functions: `A`=Buy, `B`=Check Balance, `D`=Cancel, `#`=OK, `*`=delete, digits = slot number or PIN.
 - **Dispenser: 5x SG90 standard 180° positional servos** (SLOT_COUNT=5). Servo signals: slot1=GPIO40, slot2=GPIO41, slot3=GPIO42, slot4=GPIO21, slot5=GPIO47.
 - **Green server status LED**: GPIO46 (anode via 330 Ω, cathode GND). Onboard RGB LED not used.
-- No buzzer and no drop sensor in this stage (`has_drop_sensor=false`; dispense considered successful after servo motion completes).
+- No buzzer. One photodiode light sensor shared by all slots is optional, enabled per device with `has_drop_sensor` (default `false`, set from the portal). If `false`: dispense is considered successful after servo motion completes. If `true`: see the dispense result rule below. GPIO for the sensor is not yet assigned.
 - Wiring note (HARDWARE.md): servos MUST be powered from a separate 5V supply of at least 2A (not from board/USB 5V pin), GND common with ESP32, 470-1000 µF capacitor on 5V servo rail. 3.3V signal from ESP32 is sufficient for SG90.
 - Do not press keypad during boot (GPIO3 strapping).
 
@@ -231,7 +232,7 @@ GPIO33-37 used by PSRAM, GPIO19/20 USB: DO NOT USE. All pins in `include/pins_ve
   - `continuous` (option, not default): rotate pulse 1700 µs for `run_ms` (default 1000), then stop at 1500 µs.
 - Only ONE servo moves at a time (mutex). Servo is attached only during dispense and detached afterward (no jitter, saves current). On boot servos are NOT moved.
 - **Each transaction buys ONLY ONE product** (one slot, one servo cycle). Multi-product per transaction is out of scope for v1.3.
-- Dispense result `ok|failed` (failed on mutex timeout / servo error); if a drop sensor exists, `failed` if not detected within 3 seconds.
+- Dispense result `ok|failed` (failed on mutex timeout / servo error); if `has_drop_sensor=true`, `ok` only when the photodiode detects the product within 3 seconds after the servo cycle starts; not detected within 3 seconds gives `failed` (automatic refund, risk accepted by owner, v1.6).
 
 ### 9.3 Flash Partition (16MB, `partitions.csv`)
 `nvs 24KB`, `otadata 8KB`, `app0 3MB`, `app1 3MB`, `littlefs ~9.5MB`. Contains `/config.json`, `/catalog.json`, `/img/<product_id>_<hash8>.jpg`, `/cache/members.bin`, `/queue/pending.log`.
@@ -248,7 +249,7 @@ GPIO33-37 used by PSRAM, GPIO19/20 USB: DO NOT USE. All pins in `include/pins_ve
    One transaction is for ONE product only. No cart or multi-product purchase in v1.3.
 3. Tap card -> 4-digit PIN.
 4. ONLINE: POST `/api/v1/vending/payments`. Server debits atomically and creates `PENDING_DISPENSE` transaction; device dispenses then POST `/vending/payments/{txn_uuid}/dispense-result`. `ok` -> `COMPLETED`, stock reduced. `failed` -> automatic full REFUND, original status `DISPENSE_FAILED`.
-5. Reset/power loss during `PENDING_DISPENSE`: on boot device reads `/queue/state.json` and reports `unknown` through `POST /device/sync` (`dispense_result: "unknown"`, which keeps status `PENDING_DISPENSE`); server auto-REFUNDs `PENDING_DISPENSE` transactions older than 2 minutes without result.
+5. Reset/power loss during `PENDING_DISPENSE`: on boot device reads `/queue/state.json` and reports `unknown` through `POST /device/sync` (`dispense_result: "unknown"`, which keeps status `PENDING_DISPENSE`); server auto-REFUNDs (v1.6: automatic refund kept, see 17 nomor 38) `PENDING_DISPENSE` transactions older than 2 minutes without result.
 6. OFFLINE: Section 10.
 
 ### 9.6 Screen & Security
@@ -652,7 +653,7 @@ File name: `mgroup-<type>-<YYYYMMDD>-<YYYYMMDD>.<ext>`.
 | 8 | Offline PIN verified via separate PBKDF2 verifier; cache encrypted with AES-GCM. |
 | 9 | Communication: REST + WebSocket; per-device auth token; no MQTT. |
 | 10 | Cashier: ESP32-WROOM-32 (38-pin user header). Col3=GPIO17, Col4=GPIO16; GPIO34 not used; LED GPIO13; buzzer GPIO14 (optional). |
-| 11 | Vending: ESP32-S3 N16R8, TFT ILI9341; **5x SG90 standard 180° positional servos** (GPIO 40, 41, 42, 21, 47), default `home_deg=0`, `dispense_deg=90` clockwise, `hold_ms=700`, one cycle = one product; LED GPIO46; no buzzer and no drop sensor. |
+| 11 | Vending: ESP32-S3 N16R8, TFT ILI9341; **5x SG90 standard 180° positional servos** (GPIO 40, 41, 42, 21, 47), default `home_deg=0`, `dispense_deg=90` clockwise, `hold_ms=700`, one cycle = one product; LED GPIO46; no buzzer. Optional photodiode drop sensor (one shared sensor for all slots, `has_drop_sensor` per device, default `false`; GPIO not yet assigned). |
 | 12 | Firmware: Arduino + PlatformIO; no OTA in v1.3. |
 | 13 | WebUI: Jinja2 + HTMX + Alpine + Tailwind standalone CLI, no CDN. |
 | 14 | Product images 160x160 JPEG from server conversion. |
@@ -678,6 +679,9 @@ File name: `mgroup-<type>-<YYYYMMDD>-<YYYYMMDD>.<ext>`.
 | 34 | One transaction = ONE product (one slot, one servo cycle). No multi-product/cart in v1.3. |
 | 35 | NIK is mandatory, filled ONCE at registration, no format validation, unique (blind index), encrypted. |
 | 36 | Top-up has no configurable min or max (`topup_min` and `topup_max` removed, v1.5). Amount is a positive integer and a multiple of Rp 1,000. Every online device request accepts `txn_uuid` up to 36 characters, matching sync. Vending catalog adds `product_active` and `stock_available`. |
+| 37 | Payment endpoint authorization (v1.6): `/api/v1/payments` accepts only `cashier` devices. A `vending` device receives 403 with no balance or ledger change. `/api/v1/balance-check` stays open to cashier and vending. `/api/v1/topups` stays cashier only, and `/api/v1/vending/*` stays vending only. |
+| 38 | Vending drop sensor and reboot policy (v1.6): one shared photodiode for all slots, enabled per device (`has_drop_sensor=true`). When enabled, `ok` requires detection within 3 seconds after servo start; no detection gives `failed` and automatic refund. The owner accepts that a missed detection can refund a customer whose product was dispensed. A reboot during `PENDING_DISPENSE` keeps automatic refund after 2 minutes, with no manual reconciliation state. |
+| 39 | Decisions made in v1.6 are trial and error. They will be evaluated and changed later if needed. |
 
 ## 18. ALLOWED WORK ORDER
 

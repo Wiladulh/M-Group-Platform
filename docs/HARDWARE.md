@@ -36,7 +36,7 @@ Catatan:
 Catatan:
 - GPIO33–37 dipakai PSRAM dan GPIO19/20 dipakai USB. Jangan dipakai.
 - GPIO3 adalah strapping pin. Jangan menekan keypad saat boot.
-- Tidak ada buzzer dan tidak ada drop sensor pada tahap ini (`has_drop_sensor=false`). Penyerahan dianggap berhasil setelah gerakan servo selesai.
+- Tidak ada buzzer. Sensor foto (photodiode) satu unit untuk semua slot bersifat opsional, diaktifkan per perangkat dengan `has_drop_sensor=true` (default `false`, diatur dari portal). Jika `false`, penyerahan dianggap berhasil setelah gerakan servo selesai. Jika `true`, `ok` hanya saat sensor mendeteksi produk dalam 3 detik setelah servo mulai bergerak. Pin GPIO sensor belum ditentukan.
 
 ## Catu daya servo (wajib)
 

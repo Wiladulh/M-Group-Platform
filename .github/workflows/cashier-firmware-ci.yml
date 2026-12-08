@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - feature/cashier-operator-topup
+      - feature/cashier-websocket-binding
+      - main
 
 permissions:
   contents: read

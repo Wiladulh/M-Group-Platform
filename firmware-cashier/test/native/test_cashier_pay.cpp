@@ -284,6 +284,24 @@ static void testServerPinVerifierVector() {
   CHECK(!verifyOfflinePin(entry, "4610"));
 }
 
+static void testOfflineDisabledDoesNotTouchLocalPinState() {
+  Fixture f;
+  f.settings.enabled = false;
+  CacheEntry e = member("UID1", 10000, 5000);
+  e.pinVerifier = "valid-verifier";
+  e.pinSalt = "valid-salt";
+  f.cache.upsert(e);
+  f.pinIsRight = false;
+  f.link.postReplies = {ServerReply{}, ServerReply{}, ServerReply{}};
+  f.link.statusReplies = {ServerReply{}};
+  CashierPay pay = f.make();
+  PayResult result = pay.pay(request("UID1", 1000, "0000"));
+  CHECK(result.outcome == PayResult::Outcome::StatusUnknown);
+  CHECK(result.code == "OFFLINE_DISABLED");
+  CHECK(f.cache.find("UID1")->localFailCount == 0);
+  CHECK(f.queue.size() == 0);
+  CHECK(f.persistCalls == 0);
+}
 int main() {
   testOfflineDisabledDoesNotTouchLocalPinState();
   testServerPinVerifierVector();

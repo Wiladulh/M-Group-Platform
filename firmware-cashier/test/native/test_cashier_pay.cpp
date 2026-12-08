@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "cashier_pay.h"
+#include "mgroup_pin_verifier.h"
 
 using namespace mgroup;
 
@@ -272,7 +273,19 @@ static void testOfflineRejectsInactiveCard() {
   CHECK(r.code == "Kartu tidak aktif");
 }
 
+static void testServerPinVerifierVector() {
+  CacheEntry entry;
+  entry.pinSalt = "000102030405060708090a0b0c0d0e0f";
+  entry.pinVerifier = "533314102562c3cbd28614139587086794b7a9e4871ecdd4309ff6c212794583";
+  CHECK(verifyOfflinePin(entry, "4610"));
+  CHECK(!verifyOfflinePin(entry, "0000"));
+  entry.pinVerifier.clear();
+  entry.pinSalt.clear();
+  CHECK(!verifyOfflinePin(entry, "4610"));
+}
+
 int main() {
+  testServerPinVerifierVector();
   testOnlineSuccessUpdatesCache();
   testDefinitiveDeclineQueuesNothing();
   testInvalidPinReportsAttemptsLeft();

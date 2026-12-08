@@ -1,7 +1,7 @@
 # SPEC_CASHIER: Spesifikasi Firmware Cashier (ESP32-WROOM-32)
 
 Dokumen ini adalah panduan kerja untuk menulis firmware Cashier. Sumber kebenaran tetap
-`m-group-platform-spec.md` (v1.4). Dokumen ini merangkum bagian yang dibutuhkan firmware, memberi
+`m-group-platform-spec.md` (v1.5). Dokumen ini merangkum bagian yang dibutuhkan firmware, memberi
 daftar API yang harus dipanggil beserta bentuk request dan response dari kode server yang sudah
 dibangun, dan menunjukkan modul yang wajib ada.
 

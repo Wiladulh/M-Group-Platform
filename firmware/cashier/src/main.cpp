@@ -701,11 +701,12 @@ void setup() {
   deviceId = preferences.getString("device_id", "");
   deviceToken = preferences.getString("device_token", "");
   caCertificate = preferences.getString("tls_ca", "");
+  const bool freshNvs = preferences.getUInt("boot_count", 0) == 0;
   bootCounter = preferences.getUInt("boot_count", 0) + 1;
   preferences.putUInt("boot_count", bootCounter);
 
   setupHardware();
-  pendingQueueStorageReady = pendingQueueStorage.begin(pendingQueue);
+  pendingQueueStorageReady = pendingQueueStorage.begin(pendingQueue, freshNvs);
   if (!pendingQueueStorageReady) {
     Serial.println("Persistent queue unavailable; offline payments must remain disabled");
   } else {

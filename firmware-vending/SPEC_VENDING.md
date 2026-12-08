@@ -149,6 +149,8 @@ Contoh response:
       "price": 4000,
       "stock": 12,
       "is_active": true,
+      "product_active": true,
+      "stock_available": 12,
       "image_hash": "1a2b3c4d",
       "image_sha256": "f0e1...64 karakter hex",
       "image_size": 18342,
@@ -166,6 +168,8 @@ Contoh response:
       "price": null,
       "stock": 0,
       "is_active": false,
+      "product_active": false,
+      "stock_available": 0,
       "image_hash": null,
       "image_sha256": null,
       "image_size": null,
@@ -180,21 +184,19 @@ Contoh response:
 }
 ```
 
-Catatan `is_active` (lihat bagian 14 nomor 3): nilainya `true` hanya jika produk aktif dan
-`stock - reserved_stock > 0`. Jadi `false` bisa berarti tidak tersedia atau habis.
+Catatan: `is_active` tetap dikirim untuk kompatibilitas. Nilainya sama dengan `product_active` dan
+`stock_available > 0`. Firmware baru memakai `product_active` dan `stock_available` (lihat 6.2).
 
-### 6.2 Pemetaan layar `HABIS` dan `TIDAK TERSEDIA`
+### 6.2 Pemetaan layar `KOSONG`, `TIDAK TERSEDIA`, dan `HABIS`
 
-Spec 9.5 membedakan dua label, tetapi katalog hanya memberi satu bendera `is_active`. Usulan pemetaan:
+Katalog memberi dua bendera terpisah (keputusan owner, spec v1.5): `product_active` dan `stock_available`.
 
 | Kondisi | Label di layar |
 |---|---|
-| `product_id` null, atau `name` null | `KOSONG` (tidak ada produk) |
-| `stock == 0` | `HABIS` |
-| `stock > 0` dan `is_active == false` dan produk dinonaktifkan | `TIDAK TERSEDIA` |
-| `stock > 0` dan `is_active == false` karena stok ditahan transaksi | `HABIS` |
-
-Pemisahan produk dinonaktifkan dan stok ditahan belum bisa dibedakan dari katalog. Lihat bagian 14 nomor 3.
+| `product_id` null | `KOSONG` (usulan firmware, belum dari spec) |
+| `product_active == false` | `TIDAK TERSEDIA` |
+| `product_active == true` dan `stock_available == 0` | `HABIS` |
+| `product_active == true` dan `stock_available > 0` | Harga ditampilkan, pembelian diizinkan |
 
 ### 6.3 Gambar produk (spec 9.4, 14.11)
 
@@ -236,14 +238,16 @@ karena mengandung hash.
     jalur offline mengambil alih.
 
 Catatan `dispense-result`: endpoint hanya menerima `ok` atau `failed` (`DispenseResultRequest`). Nilai
-`unknown` ditolak dengan `VALIDATION_ERROR` (lihat bagian 14 nomor 1).
+`unknown` ditolak. Laporkan `unknown` lewat `/device/sync` (lihat 7.1).
 
 ### 7.1 Pemulihan setelah reboot atau listrik mati
 
 - Saat boot, jika `/queue/state.json` ada, transaksi itu berada di `PENDING_DISPENSE` dan hasil servo tidak diketahui.
 - Perangkat tidak boleh mengulang servo.
-- Keputusan belum ditetapkan (lihat bagian 14 nomor 1). Usulan default dari spec: biarkan server
-  melakukan refund otomatis untuk `PENDING_DISPENSE` yang lebih tua dari 2 menit.
+- Keputusan owner: laporkan `unknown` lewat `POST /device/sync` (`dispense_result: "unknown"`) pada sync berikutnya.
+- Perhatian: di server, sync dengan `unknown` hanya menyimpan transaksi sebagai `PENDING_DISPENSE`. Refund otomatis
+  tetap berjalan setelah 2 menit. Jadi keputusan ini memindahkan tempat pelaporan, bukan hasil akhirnya.
+  Apakah refund otomatis harus tetap berjalan ketika produk mungkin sudah keluar masih perlu keputusan owner (bagian 14 nomor 1).
 
 ### 7.2 Pesan layar
 
@@ -396,7 +400,7 @@ Request (`VendingPaymentRequest`, `extra=forbid`):
 
 | Field | Aturan |
 |---|---|
-| `txn_uuid` | 1 sampai 64 karakter. Usul: maksimal 36 (lihat bagian 14 nomor 2) |
+| `txn_uuid` | 1 sampai 36 karakter (keputusan owner, sama dengan sync) |
 | `uid` | Hex kapital, 8, 14, atau 20 karakter |
 | `slot_no` | Integer 1 sampai 16 (slot aktif sampai `slot_count`) |
 | `ts` | Epoch detik. Selisih dengan jam server maksimal 300 detik |
@@ -558,21 +562,17 @@ Envelope, urutan koneksi, dan tipe pesan sama dengan `SPEC_CASHIER.md` bagian 13
 
 Tipe `status` dari device: `idle` atau `busy`. Vending `busy` saat `PAY_SEND`, `DISPENSING`, dan `REPORT`.
 
-## 14. Selisih dan hal yang perlu diputuskan
+## 14. Selisih dan keputusan
 
-| # | Temuan | Dampak | Usulan |
+| # | Temuan | Status | Keterangan |
 |---|---|---|---|
-| 1 | `POST .../dispense-result` hanya menerima `ok` atau `failed`. Spec 9.5 meminta `unknown` dilaporkan saat boot | Setelah reboot saat `PENDING_DISPENSE`, perangkat tidak bisa melapor `unknown` lewat REST | Pilihan A: tidak melapor, biarkan refund otomatis 2 menit (sesuai spec, tetapi refund bisa terjadi walau produk sudah keluar). Pilihan B: laporkan lewat `/device/sync` pada sync berikutnya (server sudah menerima `unknown`). Perlu keputusan owner |
-| 2 | `txn_uuid` di `VendingPaymentRequest` boleh 64, di `SyncItem` maksimal 36 | Sama dengan Cashier | Firmware memakai maksimal 36 karakter |
-| 3 | `is_active` di katalog menggabungkan produk nonaktif dan stok tertahan. Spec memisahkan `HABIS` dan `TIDAK TERSEDIA` | Layar bisa salah label | Usul: server menambah field `product_active` dan `stock_available` (`stock - reserved_stock`) di katalog. Perubahan ini menyentuh server, perlu persetujuan |
-| 4 | Spec tidak merinci pengurangan stok lokal saat offline | Tampilan stok bisa berbeda dengan server sampai sync | Usul: kurangi stok lokal saat dispense sukses. Server tetap menang saat sync. Tidak ada perubahan server |
-| 5 | `has_drop_sensor` ada di spec 9.7 sebagai field portal, tetapi tidak ada di server dan tidak dikirim ke server | Tidak jelas apakah field ini memengaruhi alur | Usul: simpan di `config.json` lokal, nilai `false` untuk v1.3. Tidak perlu di server |
-| 6 | `DeviceConfigResponse` tidak memuat `topup_min` atau `topup_max`. Ini khusus Cashier | Tidak berlaku untuk Vending | Tidak perlu tindakan Vending |
-| 7 | Spec 9.3 menyediakan `app1` (partisi OTA), tetapi spec 17 menulis "no OTA in v1.3" | Ruang flash terbuang | Ikuti spec: partisi tetap disediakan, OTA tidak diimplementasikan |
-| 8 | `MEDIA_URL_PREFIX` belum diverifikasi nilainya. Dokumen ini memakai `<MEDIA_URL_PREFIX>` | Firmware bisa salah membangun URL gambar | Gunakan `image_url` apa adanya dari katalog. Jangan membangun URL sendiri |
-
-Keputusan 1 adalah yang paling penting karena menyangkut uang pembeli. Saya merekomendasikan pilihan B
-setelah dikonfirmasi owner. Keputusan 3 menyentuh server, jadi perlu persetujuan sebelum dikerjakan.
+| 1 | Pelaporan `unknown` setelah reboot: `dispense-result` menolak `unknown` | Disetujui owner: lewat `/device/sync` | Refund otomatis 2 menit tetap berjalan. **Belum diputuskan:** apakah refund otomatis boleh tetap berjalan ketika produk mungkin sudah keluar. Ini berisiko refund yang tidak sesuai kenyataan, jadi perlu keputusan sebelum produksi |
+| 2 | `txn_uuid` di request online 64, di sync 36 | Disetujui owner | Server sekarang 36 di semua request device |
+| 3 | `is_active` menggabungkan produk nonaktif dan stok tertahan | Disetujui owner | Ditambahkan `product_active` dan `stock_available` di katalog |
+| 4 | Pengurangan stok lokal saat offline tidak dirinci spec | Belum diputuskan | Usulan: kurangi stok lokal saat dispense sukses. Server tetap menang saat sync |
+| 5 | `has_drop_sensor` ada di spec 9.7 sebagai field portal, tidak dikirim ke server | Belum diputuskan | Usulan: simpan di `config.json` lokal, nilai `false` untuk v1.3 |
+| 6 | Partisi `app1` (OTA) disediakan, tetapi spec menulis "no OTA in v1.3" | Belum diputuskan | Ikuti spec: partisi tetap disediakan, OTA tidak diimplementasikan |
+| 7 | Nilai `image_url` katalog | Ditutup | Gunakan `image_url` apa adanya dari katalog. Jangan membangun URL sendiri |
 
 ## 15. Build, uji, dan penerimaan
 

@@ -169,9 +169,7 @@ def test_topup_rules_are_enforced(tmp_path, monkeypatch):
     engine, factory, client = _env(tmp_path, monkeypatch, balance=10000)
     try:
         not_multiple = _topup(client, "5500", str(uuid.uuid4()))
-        below_min = _topup(client, "1000", str(uuid.uuid4()))
         assert "kelipatan" in not_multiple.headers["location"]
-        assert "Minimal" in below_min.headers["location"]
         assert _balance(factory) == 10000
     finally:
         _teardown(engine, client)

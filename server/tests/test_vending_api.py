@@ -148,6 +148,8 @@ def test_catalog_returns_all_slots_and_304_when_unchanged(vending):
     assert first["is_active"] is True
     assert first["image_url"] == "/api/v1/media/products/air_1a2b3c4d.jpg"
     assert body["slots"][1]["product_id"] is None and body["slots"][1]["is_active"] is False
+    assert first["product_active"] is True and first["stock_available"] > 0
+    assert body["slots"][1]["product_active"] is False and body["slots"][1]["stock_available"] == 0
     assert (
         client.get("/api/v1/vending/catalog?since=0", headers=_headers(vending)).status_code == 304
     )

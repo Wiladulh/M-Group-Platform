@@ -193,12 +193,12 @@ Catatan implementasi:
 1. `C`. Jika tidak ada operator terikat, tampil `Belum ada operator`.
 2. Kode operator (angka) lalu `#`.
 3. PIN operator 6 digit (ditampilkan `*`) lalu `#`.
-4. Nominal: kelipatan 1.000, minimal `topup_min` (default 5.000), maksimal `topup_max` (default 1.000.000).
+4. Nominal: bilangan bulat positif, kelipatan 1.000. Tidak ada batas minimum atau maksimum (keputusan v1.5).
 5. Tap kartu member, lalu PIN member 4 digit.
 6. `POST /api/v1/topups`.
 7. Hasil: tampil nama member, nominal, saldo sebelum dan sesudah. Error sesuai bagian 13.
 
-Catatan: `topup_min` dan `topup_max` tidak ada di `DeviceConfigResponse`. Lihat bagian 14.
+Catatan: server tidak mengirim batas top-up. `topup_min` dan `topup_max` sudah dihapus (keputusan v1.5).
 
 ## 10. Program wajib (library `firmware-common` dan modul Cashier)
 
@@ -316,7 +316,7 @@ Request (`PaymentRequest`, `extra=forbid`):
 
 | Field | Aturan |
 |---|---|
-| `txn_uuid` | 1 sampai 64 karakter. Gunakan format bagian 12.3 |
+| `txn_uuid` | 1 sampai 36 karakter. Gunakan format bagian 12.3 |
 | `uid` | Hex kapital, 8, 14, atau 20 karakter |
 | `amount` | Integer > 0 |
 | `ts` | Epoch detik. Selisih dengan jam server maksimal 300 detik |
@@ -346,7 +346,7 @@ kali (acceptance 1). `txn_uuid` yang sama dengan payload berbeda ditolak.
 ### 12.3 Format `txn_uuid`
 
 Spec 10.3: `<device_id>-<boot_counter>-<seq>-<rand8>`, contoh `CSH-001-1-42-a1b2c3d4`.
-Panjangnya harus selalu di bawah 36 karakter, karena batas `SyncItem.txn_uuid` adalah 36 (lihat 14).
+Panjangnya maksimal 36 karakter. Batas ini berlaku di semua request, sama dengan `SyncItem` (keputusan v1.5).
 
 ### 12.4 `POST /api/v1/balance-check`
 
@@ -424,7 +424,7 @@ Response 200 (`TopupResponse`):
 ```
 
 Error: `OPERATOR_INVALID` (memuat `attempts_left`), `OPERATOR_LOCKED` (5 kali salah, 15 menit),
-`INVALID_PIN` (member), `CLOCK_SKEW`, `VALIDATION_ERROR` (nominal bukan kelipatan 1.000, di luar batas,
+`INVALID_PIN` (member), `CLOCK_SKEW`, `VALIDATION_ERROR` (nominal bukan kelipatan 1.000,
 atau member tidak aktif), `CARD_*`, `MEMBER_SUSPENDED`.
 
 Operator harus aktif dan terikat ke Cashier ini. Jika tidak, server menolak dengan `OPERATOR_INVALID`.
@@ -532,7 +532,7 @@ Status per item: `ACCEPTED`, `DUPLICATE` (dianggap sukses), `REJECTED` (dengan `
 
 Setelah respons:
 1. Hapus item `ACCEPTED` dan `DUPLICATE` dari antrean.
-2. Item `REJECTED`: spec 10.4 hanya menyebut penghapusan `ACCEPTED` dan `DUPLICATE`. Usulan: `REJECTED` juga dihapus agar tidak diulang terus, dan dicatat di log serial. Server sudah mencatatnya di `shortfall_records` atau antrean bermasalah. Perlu konfirmasi owner (lihat bagian 14).
+2. Item `REJECTED`: spec 10.4 hanya menyebut penghapusan `ACCEPTED` dan `DUPLICATE`. Keputusan owner: `REJECTED` juga dihapus agar tidak diulang terus, dan dicatat di log serial. Server sudah mencatatnya di `shortfall_records` atau antrean bermasalah.
 3. Terapkan `member_cache_delta` (upsert) dan `member_cache_removed` (hapus). Lihat 12.10.
 4. Reset `offline_spent_local`.
 5. Simpan `last_sync_ts`.
@@ -630,7 +630,7 @@ Semua pesan memakai envelope yang sama:
 | `cache.update` | `{"uid", "balance_snapshot", "offline_allowance", "card_status"}` | Ack. Perbarui entri lokal |
 | `card.status_changed` | `{"uid", "status"}` | Ack. Perbarui `card_status` lokal |
 | `config.changed` | `{"keys": ["offline_txn_max", ...]}` | Ack. Panggil `GET /device/config` |
-| `force_disconnect` | `{"reason": "..."}` | Tutup WS. Usulan: tampil pesan, dan jangan sambung ulang sampai boot berikutnya. Perilaku ini belum ada di spec, perlu konfirmasi owner |
+| `force_disconnect` | `{"reason": "..."}` | Tutup WS. Keputusan owner: tampil pesan, dan jangan sambung ulang sampai boot berikutnya. Belum ada di spec, dicatat sebagai keputusan v1.5. |
 
 Pesan yang tidak dikenal diabaikan dengan log, bukan error.
 
@@ -646,21 +646,16 @@ Pesan yang tidak dikenal diabaikan dengan log, bukan error.
 
 Mode scanner: `bind.start` diterima saat state `MAIN` dan tidak ada transaksi. Pay dan Top-up dinonaktifkan.
 
-## 14. Selisih dan hal yang perlu diputuskan
+## 14. Selisih dan keputusan
 
-Hal berikut ditemukan saat membandingkan spec dengan kode server. Sebagian perlu keputusan owner.
-
-| # | Temuan | Dampak | Usulan |
+| # | Temuan | Status | Keterangan |
 |---|---|---|---|
-| 1 | `SyncItem.txn_uuid` dibatasi 36 karakter, sedangkan `PaymentRequest.txn_uuid` dibatasi 64 | Transaksi offline yang panjang akan ditolak saat sync | Firmware membatasi `txn_uuid` maksimal 36 karakter. Usul: samakan batas di server. Perlu persetujuan karena menyentuh server |
-| 2 | `topup_min` dan `topup_max` tidak ada di `DeviceConfigResponse` | Cashier tidak bisa memvalidasi batas top-up sebelum kirim | Tambahkan ke `/device/config`. Sementara firmware memakai default 5.000 dan 1.000.000 |
-| 3 | Jam: pay online, balance-check, dan top-up menolak selisih lebih dari 300 detik | Perangkat tanpa jam valid gagal dengan `CLOCK_SKEW` | Sinkronkan jam dari `server_time_utc` di `hello_ok` atau `/device/config` bila NTP belum berhasil |
-| 4 | Mode binding di server `NEW_CARD`, `REPLACE_CARD`, `PIN_ONLY`. Spec menulis `Kartu Baru`, `Ganti Kartu`, `Reset PIN saja` | Hanya label | Firmware memakai nilai enum server dan memetakan ke teks layar |
-| 5 | Penghapusan item `REJECTED` dari antrean tidak diatur spec | Tanpa aturan, item akan dikirim ulang terus | Usulan di bagian 12.9. Perlu konfirmasi owner |
-| 6 | Status transaksi dari `GET /transactions` hanya dikenal lewat kode server: `COMPLETED`, `REJECTED`, `PENDING_DISPENSE`, `DISPENSE_FAILED` | Status lain harus diperlakukan sebagai tidak diketahui | Ikuti bagian 6 langkah 7 |
-
-Untuk keputusan 1, 2, dan 5, saya menyarankan perubahan kecil. Keputusan 1 dan 2 menyentuh kode
-server, jadi perlu persetujuan sebelum dikerjakan.
+| 1 | `txn_uuid` di sync maksimal 36, di request online sebelumnya 64 | Disetujui owner | Server sekarang memakai 36 di semua request device |
+| 2 | `topup_min` dan `topup_max` tidak ada di `/device/config` | Disetujui owner: dihapus | Dihapus dari server, spec, dan dokumen. Top-up tetap harus kelipatan Rp 1.000. Tidak ada batas atas, jadi validasi nominal hanya bergantung pada aturan itu |
+| 3 | Jam: pay online, balance-check, dan top-up menolak selisih lebih dari 300 detik | Belum diputuskan | Usulan: sinkronkan jam dari `server_time_utc` di `hello_ok` atau `/device/config` bila NTP belum berhasil |
+| 4 | Mode binding di server `NEW_CARD`, `REPLACE_CARD`, `PIN_ONLY`. Spec menulis label Indonesia | Tidak perlu keputusan | Firmware memakai nilai enum server dan memetakan ke teks layar |
+| 5 | Penghapusan item `REJECTED` dari antrean | Disetujui owner | Item `REJECTED` dihapus dari antrean dan dicatat di log serial |
+| 6 | `force_disconnect` belum punya perilaku di spec | Disetujui owner | Perilaku di bagian 13.4 |
 
 ## 15. Build, uji, dan penerimaan
 

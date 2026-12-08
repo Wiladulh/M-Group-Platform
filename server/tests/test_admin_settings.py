@@ -79,8 +79,6 @@ def _form(client, **overrides) -> dict:
         "offline_card_cap": "50000",
         "offline_max_window_h": "24",
         "offline_queue_max": "500",
-        "topup_min": "5000",
-        "topup_max": "1000000",
         "device_offline_alert_s": "120",
         "session_idle_min": "1440",
         "csrf_token": _csrf(client),
@@ -155,13 +153,11 @@ def test_unchanged_save_reports_no_change_and_writes_no_audit(admin):
         ({"offline_hold_mode": "maybe"}, "pilih salah satu"),
         ({"session_idle_min": "1"}, "minimal 5"),
         ({"offline_queue_max": "999999"}, "maksimal 5000"),
-        ({"topup_min": "5500"}, "kelipatan Rp 1.000"),
-        ({"topup_min": "900000", "topup_max": "100000"}, "tidak boleh lebih besar"),
         (
             {"offline_txn_max": "60000", "offline_card_cap": "50000"},
             "tidak boleh melebihi batas per kartu",
         ),
-        ({"topup_max": "abc"}, "harus berupa angka"),
+        ({"offline_txn_max": "abc"}, "harus berupa angka"),
     ],
 )
 def test_invalid_parameters_are_rejected_with_message(admin, override, message):
@@ -182,7 +178,7 @@ def test_parameters_post_without_csrf_is_forbidden(admin):
 
 def test_validate_returns_typed_values_and_rejects_bad_choice():
     values = validate(
-        {"offline_hold_mode": "hard", "topup_min": "5000", "topup_max": "1000000"}
+        {"offline_hold_mode": "hard"}
         | {
             "offline_txn_max": "30000",
             "offline_card_cap": "50000",
@@ -192,7 +188,7 @@ def test_validate_returns_typed_values_and_rejects_bad_choice():
             "session_idle_min": "1440",
         }
     )
-    assert values["offline_hold_mode"] == "hard" and values["topup_min"] == 5000
+    assert values["offline_hold_mode"] == "hard" and values["offline_txn_max"] == 30000
     with pytest.raises(ParameterError):
         validate({"offline_hold_mode": "soft"})  # missing numeric fields
 

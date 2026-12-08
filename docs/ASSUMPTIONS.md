@@ -311,7 +311,7 @@
 - `config.changed` dikirim ke semua perangkat yang terhubung dan hanya berisi daftar key yang berubah. Perangkat wajib membaca ulang `GET /device/config`. Perangkat yang sedang offline akan mengambil nilai terbaru saat terhubung lagi.
 - Status tick background task menunjukkan loop masih berjalan, bukan bahwa setiap siklus berhasil. Error ditangani di masing-masing loop seperti sebelumnya.
 - Masking audit berdasarkan nama kunci. Nilai yang disimpan memang sudah tanpa PIN atau NIK, tetapi masking ini jaga-jaga untuk entri masa depan.
-- Aturan parameter: `topup_min` harus kelipatan Rp 1.000 dan tidak boleh melebihi `topup_max`. `offline_txn_max` tidak boleh melebihi `offline_card_cap`. Batas rentang per parameter ada di `app/services/parameters.py`.
+- Aturan parameter: `offline_txn_max` tidak boleh melebihi `offline_card_cap`. Top-up tidak punya batas minimum atau maksimum (keputusan owner, spec v1.5). Batas rentang per parameter ada di `app/services/parameters.py`.
 - Disk bebas dihitung dari folder server, bukan dari lokasi database atau media.
 
 ## Reports (P15-g)

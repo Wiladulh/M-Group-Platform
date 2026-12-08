@@ -11,7 +11,7 @@ class VendingPaymentRequest(BaseModel):
     """One purchase of exactly one slot. The price is resolved on the server, never trusted from the device."""
 
     model_config = ConfigDict(extra="forbid")
-    txn_uuid: str = Field(min_length=1, max_length=64)
+    txn_uuid: str = Field(min_length=1, max_length=36)
     uid: Uid
     slot_no: int = Field(ge=1, le=16)
     ts: int

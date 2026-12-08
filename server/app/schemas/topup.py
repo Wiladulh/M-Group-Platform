@@ -11,7 +11,7 @@ Pin6 = Annotated[str, Field(pattern=r"^[0-9]{6}$")]
 
 class TopupRequestPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    txn_uuid: str = Field(min_length=1, max_length=64)
+    txn_uuid: str = Field(min_length=1, max_length=36)
     uid: Uid
     amount: StrictInt = Field(gt=0)
     operator_no: StrictInt = Field(gt=0)

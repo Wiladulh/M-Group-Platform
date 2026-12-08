@@ -22,7 +22,6 @@ from app.security.operator_pin import verify_operator_pin
 from app.security.pins import verify_pin
 from app.services.cache_version import bump_member_cache_version
 from app.services.ledger import IdempotencyConflict, LedgerService
-from app.services.settings import get_setting
 
 
 def _utc_now() -> datetime:
@@ -49,20 +48,6 @@ def _validate_amount(session: Session, amount: int) -> None:
             code="VALIDATION_ERROR",
             status_code=400,
             details={"detail": "Nominal harus kelipatan Rp1.000"},
-        )
-    minimum = int(get_setting(session, "topup_min", 5000))
-    maximum = int(get_setting(session, "topup_max", 1_000_000))
-    if amount < minimum:
-        raise DomainError(
-            code="VALIDATION_ERROR",
-            status_code=400,
-            details={"detail": f"Minimal top-up Rp{minimum:,}".replace(",", ".")},
-        )
-    if amount > maximum:
-        raise DomainError(
-            code="VALIDATION_ERROR",
-            status_code=400,
-            details={"detail": f"Maksimal top-up Rp{maximum:,}".replace(",", ".")},
         )
 
 

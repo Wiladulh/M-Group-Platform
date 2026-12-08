@@ -10,7 +10,7 @@ Pin = Annotated[str, Field(pattern=r"^[0-9]{4}$")]
 
 class PaymentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    txn_uuid: str = Field(min_length=1, max_length=64)
+    txn_uuid: str = Field(min_length=1, max_length=36)
     uid: Uid
     amount: int = Field(gt=0)
     ts: int

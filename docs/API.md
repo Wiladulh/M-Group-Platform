@@ -23,7 +23,7 @@ Request:
 }
 ```
 
-`txn_uuid` 1–64 karakter; UID uppercase hex 8/14/20 karakter (4/7/10 byte);
+`txn_uuid` 1–36 karakter; UID uppercase hex 8/14/20 karakter (4/7/10 byte);
 amount integer positif; PIN tepat empat digit.
 
 Response 200:
@@ -122,7 +122,7 @@ Autentikasi memakai pesan generik `DEVICE_REVOKED`. Endpoint P5
 
 Cashier-only member top-up. Memerlukan device bearer auth dan header `X-Device-Id`.
 Request berisi `txn_uuid`, UID kartu uppercase HEX, nominal integer Rupiah, nomor dan PIN operator 6 digit, PIN member 4 digit, serta `ts` Unix seconds.
-Nominal harus kelipatan Rp1.000, minimal `topup_min` (default Rp5.000), maksimal `topup_max` (default Rp1.000.000). Operator wajib aktif, tidak terkunci, dan terikat ke Cashier tersebut. UUID identik mengembalikan hasil awal; payload berbeda menghasilkan 409.
+Nominal harus bilangan bulat positif dan kelipatan Rp1.000. Tidak ada batas minimum atau maksimum. Operator wajib aktif, tidak terkunci, dan terikat ke Cashier tersebut. UUID identik mengembalikan hasil awal; payload berbeda menghasilkan 409.
 
 
 ## Device WebSocket
@@ -244,7 +244,7 @@ Response 200:
 
 Semua endpoint memakai Bearer device token + `X-Device-Id`. Hanya perangkat bertipe `vending`; Cashier menerima 403.
 
-- `GET /api/v1/vending/catalog?since=<version>`: mengembalikan `{version, slot_count, slots[]}`. Setiap slot 1..`slot_count` selalu ada; slot kosong memiliki `product_id: null` dan `is_active: false`. Balasan `304` bila `since` sama dengan versi katalog. `image_url` memakai `/api/v1/media/products/<file>`.
+- `GET /api/v1/vending/catalog?since=<version>`: mengembalikan `{version, slot_count, slots[]}`. Setiap slot 1..`slot_count` selalu ada; slot kosong memiliki `product_id: null` dan `is_active: false`. Setiap slot juga memiliki `product_active` (produk aktif) dan `stock_available` (`stock - reserved_stock`, minimum 0). `is_active` tetap dikirim untuk kompatibilitas. Balasan `304` bila `since` sama dengan versi katalog. `image_url` memakai `/api/v1/media/products/<file>`.
 - `POST /api/v1/vending/payments`: body `{txn_uuid, uid, slot_no (1-16), ts, pin}`. Harga dibaca server dari produk, tidak dari perangkat. Saldo didebit satu kali dan transaksi berstatus `PENDING_DISPENSE`. Stok belum berkurang. Error: `INVALID_PIN`, `CARD_LOCKED`, `INSUFFICIENT_BALANCE`, `OUT_OF_STOCK`, `PRODUCT_INACTIVE`, `OFFLINE_LIMIT`, `DUPLICATE_TXN` (ID sama dengan payload berbeda).
 - `POST /api/v1/vending/payments/{txn_uuid}/dispense-result`: body `{result: "ok" | "failed"}`.
   - `ok`: status menjadi `COMPLETED` dan stok slot berkurang satu. Dapat diulang dengan aman.

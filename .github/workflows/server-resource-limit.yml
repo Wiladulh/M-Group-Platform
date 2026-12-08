@@ -4,12 +4,15 @@ on:
   push:
     branches:
       - test/server-resource-2core-250mb-1gb
+  pull_request:
+    branches:
+      - feature/cashier-operator-topup
 
 permissions:
   contents: read
 
 concurrency:
-  group: server-resource-\${{ github.ref }}
+  group: server-resource-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

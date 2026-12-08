@@ -8,7 +8,7 @@
 
 ### Keputusan pemilik yang berbeda dari spec v1.3
 
-- **Cek saldo hanya online** (saldo diambil realtime dari server). Spec v1.3 §6.6, §8, dan Decision Log baris 1 masih menulis Check Balance offline dari cache. Server sudah online-only. Spec belum direvisi, dan firmware tidak boleh mengimplementasikan cek saldo offline.
+- **Cek saldo hanya online** (saldo diambil realtime dari server). Spec sudah direvisi ke v1.4 (§6.6, §8, dan Decision Log baris 1, PR #60). Firmware tidak boleh mengimplementasikan cek saldo offline.
 - **Gambar produk hanya di Vending.** Cashier tidak menampilkan produk, sesuai spec.
 
 ### Sisa pekerjaan server

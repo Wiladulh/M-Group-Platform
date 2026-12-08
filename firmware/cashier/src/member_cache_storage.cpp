@@ -173,8 +173,8 @@ bool MemberCacheStorage::loadFile(const char* path, mgroup::MemberCache& cache) 
   for (JsonVariantConst value : entries) {
     if (!value["uid"].is<const char*>() || !value["member_code"].is<const char*>() ||
         !value["name"].is<const char*>() ||
-        !(value["pin_verifier"].is<const char*>() || value["pin_verifier"].is<decltype(nullptr)>()) ||
-        !(value["pin_salt"].is<const char*>() || value["pin_salt"].is<decltype(nullptr)>()) ||
+        !(value["pin_verifier"].is<const char*>() || value["pin_verifier"].isNull()) ||
+        !(value["pin_salt"].is<const char*>() || value["pin_salt"].isNull()) ||
         !value["balance_snapshot"].is<int64_t>() ||
         !value["snapshot_ts"].is<int64_t>() || !value["offline_allowance"].is<int64_t>() ||
         !value["card_active"].is<bool>() || !value["local_fail_count"].is<uint32_t>() ||

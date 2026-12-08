@@ -9,6 +9,7 @@
 #include <SPI.h>
 #include <Wire.h>
 #include <WiFi.h>
+#include <WiFiManager.h>
 #include <time.h>
 #include <esp_system.h>
 
@@ -174,7 +175,8 @@ void beginTopup() {
 
 void submitTopup() {
   if (!validPin(pinBuffer) || operatorPinBuffer.length() != 6 ||
-      operatorNoBuffer.length() == 0 || !validAmount(amountBuffer)) {
+      operatorNoBuffer.length() == 0 || !validAmount(amountBuffer) ||
+      amountBuffer.toInt() % 1000 != 0) {
     show("Data top-up tidak valid", "Ulangi proses");
     delay(1200);
     showHome();
@@ -294,6 +296,8 @@ void submitPayment() {
     show("PEMBAYARAN BERHASIL", "Sisa Rp " + String(result.balanceAfter));
   } else if (result.outcome == mgroup::PayResult::Outcome::Declined) {
     show("DITOLAK: " + String(result.code.c_str()), "Periksa kartu/PIN");
+  } else if (result.outcome == mgroup::PayResult::Outcome::OfflineRejected) {
+    show("OFFLINE DITOLAK", String(result.code.c_str()));
   } else {
     show("STATUS TIDAK PASTI", String(result.txnUuid.c_str()));
   }

@@ -150,11 +150,19 @@ static void testMemberCache() {
   cache.invalidate({}, true);
   CHECK(cache.size() == 0);
 
-  cache.upsert(entry("CARD"));
+  CacheEntry card = entry("CARD");
+  card.pinVerifier = "same-verifier";
+  card.pinSalt = "same-salt";
+  cache.upsert(card);
   CHECK(!cache.isPinLocked("CARD"));
   CHECK(!cache.recordPinFailure("CARD"));
   CHECK(!cache.recordPinFailure("CARD"));
-  CHECK(cache.recordPinFailure("CARD"));  // third consecutive failure locks
+  CacheEntry delta = card;
+  delta.balanceSnapshot += 1000;
+  delta.localFailCount = 0;  // Server cache deltas always carry zero here.
+  CHECK(cache.upsert(delta));
+  CHECK(cache.find("CARD")->localFailCount == 2);  // Same credentials preserve local lock state.
+  CHECK(cache.recordPinFailure("CARD"));  // Third consecutive failure locks
   CHECK(cache.isPinLocked("CARD"));
   cache.recordPinSuccess("CARD");  // a success resets the counter
   CHECK(!cache.isPinLocked("CARD"));

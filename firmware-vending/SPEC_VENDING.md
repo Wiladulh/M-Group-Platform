@@ -51,7 +51,7 @@ Firmware Vending adalah mesin penjual otomatis 5 slot:
 Aturan keras:
 - Dilarang memakai GPIO 33 sampai 37 (PSRAM octal) dan GPIO 19, 20 (USB).
 - Tidak ada nomor GPIO di luar `pins_vending.h`.
-- Tidak ada buzzer dan tidak ada sensor jatuh (spec 9.1).
+- Tidak ada buzzer. Sensor foto satu unit untuk semua slot bersifat opsional (`has_drop_sensor`, spec v1.6). GPIO sensor belum ditentukan.
 - Jangan tekan keypad saat boot (GPIO3 strapping).
 - Servo wajib memakai catu 5 V terpisah minimal 2 A, dengan GND yang sama dengan ESP32 dan kapasitor
   470 sampai 1000 µF di rel 5 V servo (spec 9.1). Jangan ambil 5 V dari pin board.
@@ -247,7 +247,7 @@ Catatan `dispense-result`: endpoint hanya menerima `ok` atau `failed` (`Dispense
 - Keputusan owner: laporkan `unknown` lewat `POST /device/sync` (`dispense_result: "unknown"`) pada sync berikutnya.
 - Perhatian: di server, sync dengan `unknown` hanya menyimpan transaksi sebagai `PENDING_DISPENSE`. Refund otomatis
   tetap berjalan setelah 2 menit. Jadi keputusan ini memindahkan tempat pelaporan, bukan hasil akhirnya.
-  Apakah refund otomatis harus tetap berjalan ketika produk mungkin sudah keluar masih perlu keputusan owner (bagian 14 nomor 1).
+  Keputusan owner (v1.6): refund otomatis tetap berjalan. Risikonya diterima (spec 17 nomor 38).
 
 ### 7.2 Pesan layar
 
@@ -286,7 +286,8 @@ Implementasi saat ini: `ServoDispenser`. Interface harus mengizinkan driver lain
 - Servo di-attach hanya saat dispense, lalu di-detach (tidak ada getaran, hemat arus).
 - Saat boot, servo TIDAK digerakkan.
 - Konfigurasi per slot berasal dari katalog (`servo_type`, `home_deg`, `dispense_deg`, `hold_ms`, `run_ms`).
-- Tidak ada sensor jatuh. Dispense dianggap berhasil setelah gerakan servo selesai (spec 9.1).
+- Jika `has_drop_sensor=false`: dispense dianggap berhasil setelah gerakan servo selesai.
+- Jika `has_drop_sensor=true`: `ok` hanya bila sensor foto mendeteksi produk dalam 3 detik setelah servo mulai bergerak. Tidak terdeteksi dalam 3 detik → `failed` dan refund otomatis (spec v1.6, 17 nomor 38).
 
 Tes wajib (acceptance 16b): satu transaksi memicu tepat satu siklus servo.
 
@@ -566,13 +567,14 @@ Tipe `status` dari device: `idle` atau `busy`. Vending `busy` saat `PAY_SEND`, `
 
 | # | Temuan | Status | Keterangan |
 |---|---|---|---|
-| 1 | Pelaporan `unknown` setelah reboot: `dispense-result` menolak `unknown` | Disetujui owner: lewat `/device/sync` | Refund otomatis 2 menit tetap berjalan. **Belum diputuskan:** apakah refund otomatis boleh tetap berjalan ketika produk mungkin sudah keluar. Ini berisiko refund yang tidak sesuai kenyataan, jadi perlu keputusan sebelum produksi |
+| 1 | Pelaporan `unknown` setelah reboot: `dispense-result` menolak `unknown` | Disetujui owner: lewat `/device/sync` | Refund otomatis 2 menit tetap berjalan. **Diputuskan (v1.6):** refund otomatis tetap berjalan. Risiko refund untuk produk yang mungkin sudah keluar diterima owner. |
 | 2 | `txn_uuid` di request online 64, di sync 36 | Disetujui owner | Server sekarang 36 di semua request device |
 | 3 | `is_active` menggabungkan produk nonaktif dan stok tertahan | Disetujui owner | Ditambahkan `product_active` dan `stock_available` di katalog |
 | 4 | Pengurangan stok lokal saat offline tidak dirinci spec | Belum diputuskan | Usulan: kurangi stok lokal saat dispense sukses. Server tetap menang saat sync |
-| 5 | `has_drop_sensor` ada di spec 9.7 sebagai field portal, tidak dikirim ke server | Belum diputuskan | Usulan: simpan di `config.json` lokal, nilai `false` untuk v1.3 |
+| 5 | `has_drop_sensor` ada di spec 9.7 sebagai field portal, tidak dikirim ke server | Disetujui owner (v1.6) | Diatur dari portal dan disimpan di `config.json` lokal, sesuai spec 9.7. Server tidak perlu tahu |
 | 6 | Partisi `app1` (OTA) disediakan, tetapi spec menulis "no OTA in v1.3" | Belum diputuskan | Ikuti spec: partisi tetap disediakan, OTA tidak diimplementasikan |
 | 7 | Nilai `image_url` katalog | Ditutup | Gunakan `image_url` apa adanya dari katalog. Jangan membangun URL sendiri |
+| 8 | Pin GPIO sensor foto (photodiode) | Belum ditentukan | Ditetapkan owner nanti, lalu `pins_vending.h` dan tabel pin spec diperbarui |
 
 ## 15. Build, uji, dan penerimaan
 

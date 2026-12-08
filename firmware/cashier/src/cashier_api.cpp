@@ -353,27 +353,29 @@ bool CashierApi::refreshMemberCache(mgroup::MemberCache& cache) {
                             value["entry_version"].as<uint64_t>());
   }
 
+  mgroup::MemberCache updated = cache;
   if (fullRefresh) {
     std::vector<std::string> staleUids;
-    for (const auto& current : cache.entries()) {
+    for (const auto& current : updated.entries()) {
       const auto found = std::find_if(decoded.begin(), decoded.end(), [&](const auto& entry) {
         return entry.uid == current.uid;
       });
       if (found == decoded.end()) staleUids.push_back(current.uid);
     }
-    for (const auto& uid : staleUids) cache.remove(uid);
+    for (const auto& uid : staleUids) updated.remove(uid);
   }
 
   for (const auto& entry : decoded) {
-    if (!cache.upsert(entry)) return false;
+    if (!updated.upsert(entry)) return false;
   }
   for (const auto& tombstone : tombstones) {
-    const mgroup::CacheEntry* current = cache.find(tombstone.first);
+    const mgroup::CacheEntry* current = updated.find(tombstone.first);
     if (current != nullptr && current->entryVersion <= tombstone.second) {
-      cache.remove(tombstone.first);
+      updated.remove(tombstone.first);
     }
   }
-  cache.setCacheVersion(serverVersion);
+  updated.setCacheVersion(serverVersion);
+  cache = std::move(updated);
   return true;
 }
 

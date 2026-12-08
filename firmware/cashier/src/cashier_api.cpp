@@ -159,9 +159,10 @@ bool CashierApi::syncPending(const std::vector<mgroup::PendingTxn>& items,
   requestDoc["batch_uuid"] = batchUuid;
   JsonArray requestItems = requestDoc["items"].to<JsonArray>();
   for (const auto& txn : items) {
-    // This endpoint adapter is for manual Cashier payments. Vending records
-    // require the product/slot mapping contract and must not be misencoded.
-    if (txn.slotNo != 0 || !txn.productId.empty()) return false;
+    if (txn.slotNo != 0 || !txn.productId.empty() || txn.txnUuid.empty() ||
+        txn.txnUuid.size() > 36 || txn.uid.empty() || txn.price <= 0 || txn.offlineTs < 0) {
+      return false;
+    }
     JsonObject item = requestItems.add<JsonObject>();
     item["txn_uuid"] = txn.txnUuid;
     item["uid"] = txn.uid;
@@ -187,23 +188,39 @@ bool CashierApi::syncPending(const std::vector<mgroup::PendingTxn>& items,
       responseDoc["batch_uuid"].as<String>() != batchUuid ||
       !responseDoc["results"].is<JsonArray>()) return false;
 
-  JsonArray results = responseDoc["results"].as<JsonArray>();
-  std::vector<std::pair<std::string, size_t>> resultCounts;
-  resultCounts.reserve(items.size());
-  for (const auto& txn : items) resultCounts.emplace_back(txn.txnUuid, 0);
+  JsonArrayConst results = responseDoc["results"].as<JsonArrayConst>();
+  std::vector<std::string> seen;
+  seen.reserve(items.size());
+  acknowledgedTxnUuids.reserve(items.size());
 
-  for (JsonVariant result : results) {
-    if (!result["txn_uuid"].is<const char*>() || !result["status"].is<const char*>()) continue;
-    const String status = result["status"].as<String>();
-    if (status != "ACCEPTED" && status != "DUPLICATE") continue;
+  for (JsonVariantConst result : results) {
+    if (!result["txn_uuid"].is<const char*>() || !result["status"].is<const char*>()) {
+      return false;
+    }
     const std::string txnUuid = result["txn_uuid"].as<std::string>();
-    for (auto& count : resultCounts) {
-      if (count.first == txnUuid) ++count.second;
+    const auto input = std::find_if(items.begin(), items.end(), [&](const auto& item) {
+      return item.txnUuid == txnUuid;
+    });
+    if (input == items.end() ||
+        std::find(seen.begin(), seen.end(), txnUuid) != seen.end()) return false;
+
+    const String status = result["status"].as<String>();
+    if (status != "ACCEPTED" && status != "DUPLICATE" && status != "REJECTED") {
+      return false;
+    }
+    seen.push_back(txnUuid);
+    acknowledgedTxnUuids.push_back(txnUuid);
+
+    if (status == "REJECTED") {
+      const char* reason = result["reason"] | "UNKNOWN";
+      Serial.printf("Offline Cashier transaction rejected by server: %s (%s)\n",
+                    txnUuid.c_str(), reason);
     }
   }
 
-  for (const auto& count : resultCounts) {
-    if (count.second == 1) acknowledgedTxnUuids.push_back(count.first);
+  if (seen.size() != items.size()) {
+    acknowledgedTxnUuids.clear();
+    return false;
   }
   return true;
 }
@@ -289,7 +306,8 @@ bool CashierApi::topup(const String& uid, const String& memberPin, int64_t amoun
     return false;
   }
   if (uid.length() == 0 || memberPin.length() != 4 || operatorPin.length() != 6 ||
-      amount <= 0 || operatorNo == 0 || txnUuid.length() == 0 || txnUuid.length() > 64) {
+      amount <= 0 || amount % 1000 != 0 || operatorNo == 0 ||
+      txnUuid.length() == 0 || txnUuid.length() > 36) {
     errorCode = "VALIDATION_ERROR";
     return false;
   }

@@ -1,0 +1,218 @@
+name: Server Resource Limit Test
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-resource-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server-quality:
+    name: Server lint and functional tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Cache Python packages
+        uses: Wiladulh/github-actions-library/actions/python@v1
+
+      - name: Install server and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Ruff
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Bandit
+        run: bandit -r app -q
+
+      - name: Pytest
+        env:
+          ADMIN_USERNAME: admin
+          ADMIN_PASSWORD: ci-resource-test-password-only
+          PIN_PEPPER: ci-resource-test-pin-pepper-only
+        run: pytest
+
+  constrained-runtime:
+    name: Runtime capped at 2 CPU, 250 MiB RAM and 1 GiB disk target
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Generate ephemeral production secrets
+        shell: bash
+        run: |
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import base64
+          import secrets
+          print("DATA_KEY=" + base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())
+          PY
+          echo "ADMIN_PASSWORD=ci-resource-test-password-only" >> "$GITHUB_ENV"
+          echo "PIN_PEPPER=ci-resource-test-pin-pepper-only" >> "$GITHUB_ENV"
+
+      - name: Build production server image
+        run: docker build --pull -t mgroup-server:resource-test ./server
+
+      - name: Start server with strict CPU and memory limits
+        shell: bash
+        run: |
+          set -euo pipefail
+          disk_limit_bytes=1073741824
+          image_bytes=$(docker image inspect --format '{{.Size}}' mgroup-server:resource-test)
+          writable_limit_mb=$(((disk_limit_bytes - image_bytes) / 1048576))
+          if [ "$writable_limit_mb" -lt 1 ]; then
+            echo "Production image leaves no usable space within the 1 GiB disk target."
+            exit 1
+          fi
+          echo "Production image: $image_bytes bytes; writable-layer quota: ${writable_limit_mb} MiB"
+          docker run -d \
+            --name mgroup-resource-test \
+            --cpus=2 \
+            --memory=250m \
+            --memory-swap=250m \
+            --pids-limit=128 \
+            --storage-opt size=${writable_limit_mb}M \
+            -p 127.0.0.1:8000:8000 \
+            -e APP_ENV=production \
+            -e ADMIN_USERNAME=admin \
+            -e ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+            -e PIN_PEPPER="$PIN_PEPPER" \
+            -e DATA_KEY="$DATA_KEY" \
+            -e SECURE_COOKIES=true \
+            -e ENABLE_API_DOCS=true \
+            -e DATABASE_URL=sqlite:////app/server/data/mgroup.db \
+            -e MEDIA_DIR=/app/server/data/media \
+            mgroup-server:resource-test || {
+              echo "::warning::Docker storage driver does not support a combined 1 GiB disk quota. CPU/RAM limits will still be enforced; disk usage will be measured and checked against 1 GiB."
+              docker run -d \
+                --name mgroup-resource-test \
+                --cpus=2 \
+                --memory=250m \
+                --memory-swap=250m \
+                --pids-limit=128 \
+                -p 127.0.0.1:8000:8000 \
+                -e APP_ENV=production \
+                -e ADMIN_USERNAME=admin \
+                -e ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+                -e PIN_PEPPER="$PIN_PEPPER" \
+                -e DATA_KEY="$DATA_KEY" \
+                -e SECURE_COOKIES=true \
+                -e ENABLE_API_DOCS=true \
+                -e DATABASE_URL=sqlite:////app/server/data/mgroup.db \
+                -e MEDIA_DIR=/app/server/data/media \
+                mgroup-server:resource-test
+            }
+
+          for attempt in $(seq 1 60); do
+            if python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)" 2>/dev/null; then
+              echo "Server health endpoint is ready."
+              exit 0
+            fi
+            if [ "$(docker inspect --format '{{.State.Running}}' mgroup-resource-test)" != "true" ]; then
+              docker logs mgroup-resource-test
+              echo "Server exited before becoming healthy."
+              exit 1
+            fi
+            sleep 1
+          done
+          docker logs mgroup-resource-test
+          echo "Server did not become healthy within 60 seconds."
+          exit 1
+
+      - name: Smoke and concurrent HTTP checks
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures
+          import statistics
+          import time
+          import urllib.request
+
+          paths = ["/healthz", "/admin/login", "/docs"] * 100
+
+          def check(path):
+              started = time.perf_counter()
+              with urllib.request.urlopen(f"http://127.0.0.1:8000{path}", timeout=10) as response:
+                  body = response.read()
+                  if response.status != 200 or not body:
+                      raise RuntimeError(f"{path}: unexpected HTTP response")
+              return time.perf_counter() - started
+
+          started = time.perf_counter()
+          with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+              latencies = list(pool.map(check, paths))
+
+          ordered = sorted(latencies)
+          p95 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.95))]
+          print(f"Requests: {len(latencies)}")
+          print(f"Workers: 12")
+          print(f"Elapsed: {time.perf_counter() - started:.2f}s")
+          print(f"Mean latency: {statistics.mean(latencies) * 1000:.1f} ms")
+          print(f"P95 latency: {p95 * 1000:.1f} ms")
+          PY
+
+      - name: Verify enforced limits and disk footprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          read -r nano_cpus memory_bytes memory_swap_bytes < <(
+            docker inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' mgroup-resource-test
+          )
+          test "$nano_cpus" = "2000000000"
+          test "$memory_bytes" = "262144000"
+          test "$memory_swap_bytes" = "262144000"
+
+          image_bytes=$(docker image inspect --format '{{.Size}}' mgroup-server:resource-test)
+          writable_bytes=$(docker container inspect --size --format '{{.SizeRw}}' mgroup-resource-test)
+          total_bytes=$((image_bytes + writable_bytes))
+          limit_bytes=1073741824
+
+          echo "CPU quota: 2 CPUs"
+          echo "RAM limit: 250 MiB, swap disabled for this container"
+          echo "Image size: $image_bytes bytes"
+          echo "Writable layer: $writable_bytes bytes"
+          echo "Estimated deployed footprint: $total_bytes bytes"
+          docker stats --no-stream mgroup-resource-test
+
+          if [ "$total_bytes" -gt "$limit_bytes" ]; then
+            echo "Image plus writable data exceeds the 1 GiB disk target."
+            exit 1
+          fi
+
+          if [ "$(docker inspect --format '{{.State.Running}}' mgroup-resource-test)" != "true" ]; then
+            docker logs mgroup-resource-test
+            echo "Server stopped during the constrained runtime test."
+            exit 1
+          fi
+
+          if [ "$(docker inspect --format '{{.State.OOMKilled}}' mgroup-resource-test)" = "true" ]; then
+            docker logs mgroup-resource-test
+            echo "Server was killed by the memory limit."
+            exit 1
+          fi
+
+      - name: Server logs
+        if: always()
+        run: docker logs mgroup-resource-test 2>&1 || true
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f mgroup-resource-test 2>/dev/null || true

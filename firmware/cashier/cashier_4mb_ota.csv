@@ -1,0 +1,10 @@
+# Cashier ESP32-WROOM-32, 4 MB flash, dual OTA slots and LittleFS.
+# App partitions are 1.5625 MiB each; firmware image must fit either slot.
+# LittleFS retains 768 KiB for the persistent offline queue and member cache.
+# Name,   Type, SubType, Offset,   Size, Flags
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xE000,   0x2000,
+ota_0,    app,  ota_0,   0x10000,  0x190000,
+ota_1,    app,  ota_1,   0x1A0000, 0x190000,
+spiffs,   data, spiffs,  0x330000, 0xC0000,
+coredump, data, coredump,0x3F0000, 0x10000,

@@ -9,6 +9,7 @@
 #include <SPI.h>
 #include <Wire.h>
 #include <WiFi.h>
+#include <WiFiManager.h>
 #include <time.h>
 #include <esp_system.h>
 
@@ -69,7 +70,7 @@ String caCertificate;
 String amountBuffer;
 String pinBuffer;
 String currentUid;
-enum class Screen : uint8_t { Home, Amount, WaitingCard, Pin, Result, BalanceCard, BalancePin, BindCard, BindWaiting, BindPin, BindConfirm };
+enum class Screen : uint8_t { Home, Amount, WaitingCard, Pin, Result, BalanceCard, BalancePin, BindCard, BindWaiting, BindPin, BindConfirm, TopupOperatorNo, TopupOperatorPin, TopupAmount, TopupCard, TopupMemberPin };
 Screen screen = Screen::Home;
 uint32_t screenStarted = 0;
 uint32_t lastRfidPollMs = 0;
@@ -79,6 +80,11 @@ bool cacheRefreshRequested = false;
 bool bindingActive = false;
 String bindSessionUuid;
 String bindMemberName;
+String operatorNoBuffer;
+String operatorPinBuffer;
+String topupTxnUuid;
+bool pendingTopupUnresolved = false;
+uint32_t lastTopupResolveMs = 0;
 String bindPinBuffer;
 uint32_t bindTimeoutMs = 90000;
 uint32_t bindingStartedMs = 0;
@@ -99,7 +105,7 @@ void showHome() {
   amountBuffer = "";
   pinBuffer = "";
   currentUid = "";
-  show("M-GROUP CASHIER", "A:Bayar  B:Saldo");
+  show("M-GROUP CASHIER", "A:Bayar B:Saldo C:Top-up");
 }
 
 String uidHex(const MFRC522::Uid& uid) {
@@ -142,6 +148,98 @@ bool validPin(const String& pin) {
     if (pin[i] < '0' || pin[i] > '9') return false;
   }
   return true;
+}
+
+void beginTopup() {
+  if (pendingTopupUnresolved || preferences.getString("pending_topup_uuid", "").length() > 0) {
+    show("TOP-UP MASIH DIPROSES", "Periksa koneksi server");
+    delay(1500);
+    showHome();
+    return;
+  }
+  if (!api.secureTransport()) {
+    show("TOP-UP BUTUH HTTPS", "Atur server TLS");
+    delay(1500);
+    showHome();
+    return;
+  }
+  operatorNoBuffer = "";
+  operatorPinBuffer = "";
+  amountBuffer = "";
+  pinBuffer = "";
+  currentUid = "";
+  screen = Screen::TopupOperatorNo;
+  screenStarted = millis();
+  show("Nomor operator", "Angka lalu #");
+}
+
+void submitTopup() {
+  if (!validPin(pinBuffer) || operatorPinBuffer.length() != 6 ||
+      operatorNoBuffer.length() == 0 || !validAmount(amountBuffer) ||
+      amountBuffer.toInt() % 1000 != 0) {
+    show("Data top-up tidak valid", "Ulangi proses");
+    delay(1200);
+    showHome();
+    return;
+  }
+  const int64_t timestamp = deviceClock.epochSeconds();
+  if (timestamp == 0) {
+    show("Jam belum sinkron", "Top-up dibatalkan");
+    delay(1200);
+    showHome();
+    return;
+  }
+
+  String memberName;
+  String errorCode;
+  int64_t balanceBefore = 0;
+  int64_t balanceAfter = 0;
+  topupTxnUuid = preferences.getString("pending_topup_uuid", "");
+  if (topupTxnUuid.length() == 0) {
+    topupTxnUuid = newTransactionUuid();
+    if (preferences.putString("pending_topup_uuid", topupTxnUuid) == 0 ||
+        preferences.putUInt("pending_topup_started",
+                            static_cast<uint32_t>(deviceClock.epochSeconds())) == 0) {
+      preferences.remove("pending_topup_uuid");
+      preferences.remove("pending_topup_started");
+      show("MEMORI GAGAL", "Top-up dibatalkan");
+      screen = Screen::Result;
+      screenStarted = millis();
+      return;
+    }
+  }
+  show("Memproses top-up", "Jangan matikan alat");
+  const bool ok = api.topup(currentUid, pinBuffer, amountBuffer.toInt(),
+                            static_cast<uint32_t>(operatorNoBuffer.toInt()),
+                            operatorPinBuffer, topupTxnUuid, timestamp,
+                            memberName, balanceBefore, balanceAfter, errorCode);
+  pinBuffer = "";
+  operatorPinBuffer = "";
+  if (ok) {
+    memberCache.recordPinSuccess(currentUid.c_str());
+    if (memberCacheStorageReady) memberCacheStorage.save(memberCache);
+    preferences.remove("pending_topup_uuid");
+    preferences.remove("pending_topup_started");
+    pendingTopupUnresolved = false;
+    show("TOP-UP BERHASIL", "Saldo Rp " + String(balanceAfter));
+  } else {
+    const bool definitive =
+        errorCode == "VALIDATION_ERROR" || errorCode == "CLOCK_SKEW" ||
+        errorCode == "CARD_UNKNOWN" || errorCode == "CARD_LOCKED" ||
+        errorCode == "CARD_INACTIVE" || errorCode == "MEMBER_SUSPENDED" ||
+        errorCode == "INVALID_PIN" || errorCode == "OPERATOR_INVALID" ||
+        errorCode == "OPERATOR_LOCKED" || errorCode == "HTTPS_REQUIRED_FOR_OPERATOR_PIN";
+    if (definitive) {
+      preferences.remove("pending_topup_uuid");
+      preferences.remove("pending_topup_started");
+      pendingTopupUnresolved = false;
+    } else {
+      pendingTopupUnresolved = true;
+    }
+    show("TOP-UP GAGAL", errorCode);
+  }
+  screen = Screen::Result;
+  screenStarted = millis();
 }
 
 void startPayment() {
@@ -200,6 +298,8 @@ void submitPayment() {
     show("PEMBAYARAN BERHASIL", "Sisa Rp " + String(result.balanceAfter));
   } else if (result.outcome == mgroup::PayResult::Outcome::Declined) {
     show("DITOLAK: " + String(result.code.c_str()), "Periksa kartu/PIN");
+  } else if (result.outcome == mgroup::PayResult::Outcome::OfflineRejected) {
+    show("OFFLINE DITOLAK", String(result.code.c_str()));
   } else {
     show("STATUS TIDAK PASTI", String(result.txnUuid.c_str()));
   }
@@ -264,6 +364,34 @@ void syncPendingQueue() {
   refreshServerState(true);
 }
 
+void resolvePendingTopup() {
+  const String pendingUuid = preferences.getString("pending_topup_uuid", "");
+  if (pendingUuid.length() == 0) {
+    pendingTopupUnresolved = false;
+    return;
+  }
+  pendingTopupUnresolved = true;
+  if (WiFi.status() != WL_CONNECTED || millis() - lastTopupResolveMs < 5000) return;
+  lastTopupResolveMs = millis();
+  const mgroup::ServerReply reply = api.getTransaction(std::string(pendingUuid.c_str()));
+  if (reply.kind == mgroup::ServerReply::Kind::NotFound) {
+    const uint32_t started = preferences.getUInt("pending_topup_started", 0);
+    const int64_t now = deviceClock.epochSeconds();
+    if (started > 0 && now > started && now - started >= 30) {
+      preferences.remove("pending_topup_uuid");
+      preferences.remove("pending_topup_started");
+      pendingTopupUnresolved = false;
+    }
+  } else if (reply.kind == mgroup::ServerReply::Kind::Ok && reply.status == "COMPLETED") {
+    preferences.remove("pending_topup_uuid");
+    preferences.remove("pending_topup_started");
+    pendingTopupUnresolved = false;
+    show("TOP-UP TERCATAT", "Saldo Rp " + String(reply.balanceAfter));
+    screen = Screen::Result;
+    screenStarted = millis();
+  }
+}
+
 void handleWebSocketMessage(const String& type, JsonObjectConst data) {
   if (type == "bind.start") {
     bindSessionUuid = data["session_uuid"] | "";
@@ -279,13 +407,6 @@ void handleWebSocketMessage(const String& type, JsonObjectConst data) {
       screen = Screen::BindCard;
       screenStarted = millis();
       show("Binding: " + bindMemberName, "Tempelkan kartu");
-    }
-  } else if (type == "bind.pin_required") {
-    if (bindingActive && data["session_uuid"].as<String>() == bindSessionUuid) {
-      pinBuffer = "";
-      screen = Screen::BindPin;
-      screenStarted = millis();
-      show("Buat PIN 4 digit", "# untuk lanjut");
     }
   } else if (type == "bind.error") {
     if (bindingActive && data["session_uuid"].as<String>() == bindSessionUuid) {
@@ -320,6 +441,7 @@ void handleWebSocketMessage(const String& type, JsonObjectConst data) {
              type == "card.status_changed" || type == "config.changed") {
     cacheRefreshRequested = true;
   } else if (type == "force_disconnect") {
+    webSocket.stopUntilReboot();
     bindingActive = false;
     show("PERANGKAT DICABUT", "Hubungi admin");
     screen = Screen::Result;
@@ -355,6 +477,8 @@ void submitBalancePin() {
   const bool ok = api.balanceCheck(currentUid, pinBuffer, timestamp, memberName, balance, errorCode);
   pinBuffer = "";
   if (ok) {
+    memberCache.recordPinSuccess(currentUid.c_str());
+    if (memberCacheStorageReady) memberCacheStorage.save(memberCache);
     show(memberName, "Saldo Rp " + String(balance));
   } else {
     show("CEK SALDO GAGAL", errorCode);
@@ -384,6 +508,8 @@ void handleKey(char key) {
         show("Masukkan nominal", "# untuk lanjut");
       } else if (key == 'B') {
         beginBalanceCheck();
+      } else if (key == 'C') {
+        beginTopup();
       }
       break;
     case Screen::Amount:
@@ -409,6 +535,57 @@ void handleKey(char key) {
         submitPayment();
       } else if (key == '#' && screen == Screen::BalancePin) {
         submitBalancePin();
+      }
+      break;
+    case Screen::TopupOperatorNo:
+      if (key >= '0' && key <= '9' && operatorNoBuffer.length() < 6) {
+        operatorNoBuffer += key;
+        show("Operator #" + operatorNoBuffer, "* hapus  # lanjut");
+      } else if (key == '*' && operatorNoBuffer.length() > 0) {
+        operatorNoBuffer.remove(operatorNoBuffer.length() - 1);
+        show("Operator #" + operatorNoBuffer, "* hapus  # lanjut");
+      } else if (key == '#' && operatorNoBuffer.toInt() > 0) {
+        screen = Screen::TopupOperatorPin;
+        screenStarted = millis();
+        show("PIN operator 6 digit", "******");
+      }
+      break;
+    case Screen::TopupOperatorPin:
+      if (key >= '0' && key <= '9' && operatorPinBuffer.length() < 6) {
+        operatorPinBuffer += key;
+        show("PIN operator", String("******").substring(0, operatorPinBuffer.length()));
+      } else if (key == '*' && operatorPinBuffer.length() > 0) {
+        operatorPinBuffer.remove(operatorPinBuffer.length() - 1);
+        show("PIN operator", String("******").substring(0, operatorPinBuffer.length()));
+      } else if (key == '#' && operatorPinBuffer.length() == 6) {
+        screen = Screen::TopupAmount;
+        amountBuffer = "";
+        screenStarted = millis();
+        show("Nominal top-up", "* hapus  # lanjut");
+      }
+      break;
+    case Screen::TopupAmount:
+      if (key >= '0' && key <= '9' && amountBuffer.length() < 8) {
+        amountBuffer += key;
+        show("Top-up Rp " + amountBuffer, "* hapus  # lanjut");
+      } else if (key == '*' && amountBuffer.length() > 0) {
+        amountBuffer.remove(amountBuffer.length() - 1);
+        show("Top-up Rp " + amountBuffer, "* hapus  # lanjut");
+      } else if (key == '#' && validAmount(amountBuffer)) {
+        screen = Screen::TopupCard;
+        screenStarted = millis();
+        show("Top-up Rp " + amountBuffer, "Tempel kartu member");
+      }
+      break;
+    case Screen::TopupMemberPin:
+      if (key >= '0' && key <= '9' && pinBuffer.length() < 4) {
+        pinBuffer += key;
+        show("PIN member", String("****").substring(0, pinBuffer.length()));
+      } else if (key == '*' && pinBuffer.length() > 0) {
+        pinBuffer.remove(pinBuffer.length() - 1);
+        show("PIN member", String("****").substring(0, pinBuffer.length()));
+      } else if (key == '#' && validPin(pinBuffer)) {
+        submitTopup();
       }
       break;
     case Screen::BindPin:
@@ -448,6 +625,7 @@ void handleKey(char key) {
         pinBuffer = "";
       }
       break;
+    case Screen::TopupCard:
     case Screen::BindCard:
     case Screen::BindWaiting:
     case Screen::WaitingCard:
@@ -518,16 +696,18 @@ void setupHardware() {
 void setup() {
   Serial.begin(115200);
   delay(100);
-  preferences.begin("mg-cashier", false);
+  const bool preferencesReady = preferences.begin("mg-cashier", false);
+  if (!preferencesReady) Serial.println("NVS unavailable; automatic filesystem format disabled");
   baseUrl = preferences.getString("server_url", "");
   deviceId = preferences.getString("device_id", "");
   deviceToken = preferences.getString("device_token", "");
   caCertificate = preferences.getString("tls_ca", "");
+  const bool freshNvs = preferencesReady && preferences.getUInt("boot_count", 0) == 0;
   bootCounter = preferences.getUInt("boot_count", 0) + 1;
   preferences.putUInt("boot_count", bootCounter);
 
   setupHardware();
-  pendingQueueStorageReady = pendingQueueStorage.begin(pendingQueue);
+  pendingQueueStorageReady = pendingQueueStorage.begin(pendingQueue, freshNvs);
   if (!pendingQueueStorageReady) {
     Serial.println("Persistent queue unavailable; offline payments must remain disabled");
   } else {
@@ -555,6 +735,7 @@ void setup() {
   while (deviceClock.epochSeconds() == 0 && millis() - ntpStarted < 10000) delay(250);
   api.begin(baseUrl, deviceId, deviceToken, caCertificate);
   webSocket.begin(baseUrl, deviceId, deviceToken, caCertificate, handleWebSocketMessage);
+  resolvePendingTopup();
   offlineSettings.enabled = false;
   offlineSettings.txnMax = preferences.getUInt("offline_txn_max", 30000);
   offlineSettings.maxWindowSeconds = preferences.getUInt("offline_window_s", 86400);
@@ -568,6 +749,7 @@ void loop() {
   webSocket.loop();
   handleKey(keypad.getKey());
   syncPendingQueue();
+  resolvePendingTopup();
   refreshServerState(false);
   if (cacheRefreshRequested && WiFi.status() == WL_CONNECTED) {
     cacheRefreshRequested = false;
@@ -583,7 +765,10 @@ void loop() {
   }
 
   if ((screen == Screen::WaitingCard || screen == Screen::BalanceCard ||
-       screen == Screen::Pin || screen == Screen::BalancePin) &&
+       screen == Screen::Pin || screen == Screen::BalancePin ||
+       screen == Screen::TopupOperatorNo || screen == Screen::TopupOperatorPin ||
+       screen == Screen::TopupAmount || screen == Screen::TopupCard ||
+       screen == Screen::TopupMemberPin) &&
       millis() - screenStarted >= 30000) {
     show("Waktu habis", "Silakan ulangi");
     delay(1000);
@@ -591,21 +776,29 @@ void loop() {
   }
 
   if ((screen == Screen::WaitingCard || screen == Screen::BalanceCard ||
-       screen == Screen::BindCard) && millis() - lastRfidPollMs >= 100) {
+       screen == Screen::BindCard || screen == Screen::TopupCard) &&
+      millis() - lastRfidPollMs >= 100) {
     lastRfidPollMs = millis();
     String uid;
     if (readCard(uid)) {
       if (screen == Screen::BindCard) {
         if (webSocket.sendCardScanned(bindSessionUuid, uid, deviceClock.epochSeconds())) {
-          screen = Screen::BindWaiting;
+          pinBuffer = "";
+          screen = Screen::BindPin;
           screenStarted = millis();
-          show("Kartu terbaca", "Validasi server");
+          show("Buat PIN 4 digit", "# untuk lanjut");
         } else {
           bindingActive = false;
           screen = Screen::Result;
           screenStarted = millis();
           show("WS TERPUTUS", "Binding dibatalkan");
         }
+      } else if (screen == Screen::TopupCard) {
+        currentUid = uid;
+        pinBuffer = "";
+        screen = Screen::TopupMemberPin;
+        screenStarted = millis();
+        show("PIN member", "----");
       } else {
         currentUid = uid;
         pinBuffer = "";

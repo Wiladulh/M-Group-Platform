@@ -12,7 +12,7 @@ Status: alur bayar mode manual (spec 6.5 dan 6.6) sudah ditulis sebagai logika m
 
 - `ServerLink`: `postPayment` untuk `POST /api/v1/payments`, dan `getTransaction` untuk `GET /api/v1/transactions/{txn_uuid}`. Adaptor memetakan respons menjadi `ServerReply`.
 - `Clock`: waktu milidetik untuk jendela 15 detik, dan epoch detik untuk aturan offline. Mengembalikan 0 jika jam belum valid.
-- `PinVerifier`: PBKDF2-HMAC-SHA256 20.000 iterasi (mbedTLS). Hanya dipakai saat offline.
+- `PinVerifier`: PBKDF2-HMAC-SHA256 20.000 iterasi dari `firmware-common/src/mgroup_pin_verifier.cpp`; implementasi yang sama diuji di host dan dipakai firmware ESP32. Hanya dipakai saat offline.
 
 ## Menjalankan tes
 

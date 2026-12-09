@@ -134,10 +134,13 @@ bool PendingQueueStorage::writeSnapshot(const char* path, uint64_t generation,
   return committed.valid && committed.generation == generation && committed.lines == lines;
 }
 
-bool PendingQueueStorage::begin(mgroup::PendingQueue& queue) {
+bool PendingQueueStorage::begin(mgroup::PendingQueue& queue, bool allowFormatIfUnmounted) {
   if (!LittleFS.begin(false)) {
-    Serial.println("LittleFS mount failed; queue storage unavailable");
-    return false;
+    if (!allowFormatIfUnmounted || !LittleFS.begin(true)) {
+      Serial.println("LittleFS mount failed; queue storage unavailable");
+      return false;
+    }
+    Serial.println("Fresh device LittleFS formatted");
   }
   Snapshot a = readSnapshot(kSlotA);
   Snapshot b = readSnapshot(kSlotB);

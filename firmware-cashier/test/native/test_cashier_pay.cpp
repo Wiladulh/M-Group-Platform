@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "cashier_pay.h"
+#include "mgroup_pin_verifier.h"
 
 using namespace mgroup;
 
@@ -129,13 +130,16 @@ static PayInput request(const std::string& uid, int64_t amount, const std::strin
 
 static void testOnlineSuccessUpdatesCache() {
   Fixture f;
-  f.cache.upsert(member("UID1", 10000, 5000));
+  CacheEntry cached = member("UID1", 10000, 5000);
+  cached.localFailCount = 2;
+  f.cache.upsert(cached);
   f.link.postReplies = {ok(7000)};
   CashierPay pay = f.make();
   PayResult r = pay.pay(request("UID1", 3000));
   CHECK(r.outcome == PayResult::Outcome::Completed);
   CHECK(r.balanceAfter == 7000);
   CHECK(f.cache.find("UID1")->balanceSnapshot == 7000);
+  CHECK(f.cache.find("UID1")->localFailCount == 0);
   CHECK(f.queue.size() == 0);
 }
 
@@ -272,13 +276,45 @@ static void testOfflineRejectsInactiveCard() {
   CHECK(r.code == "Kartu tidak aktif");
 }
 
+static void testServerPinVerifierVector() {
+  CacheEntry entry;
+  entry.pinSalt = "000102030405060708090a0b0c0d0e0f";
+  entry.pinVerifier = "533314102562c3cbd28614139587086794b7a9e4871ecdd4309ff6c212794583";
+  CHECK(verifyOfflinePin(entry, "4610"));
+  CHECK(!verifyOfflinePin(entry, "0000"));
+  entry.pinVerifier.clear();
+  entry.pinSalt.clear();
+  CHECK(!verifyOfflinePin(entry, "4610"));
+}
+
+static void testOfflineDisabledDoesNotTouchLocalPinState() {
+  Fixture f;
+  f.settings.enabled = false;
+  CacheEntry e = member("UID1", 10000, 5000);
+  e.pinVerifier = "valid-verifier";
+  e.pinSalt = "valid-salt";
+  f.cache.upsert(e);
+  f.pinIsRight = false;
+  f.link.postReplies = {ServerReply{}, ServerReply{}, ServerReply{}};
+  f.link.statusReplies = {ServerReply{}};
+  CashierPay pay = f.make();
+  PayResult result = pay.pay(request("UID1", 1000, "0000"));
+  CHECK(result.outcome == PayResult::Outcome::StatusUnknown);
+  CHECK(result.code == "OFFLINE_DISABLED");
+  CHECK(f.cache.find("UID1")->localFailCount == 0);
+  CHECK(f.queue.size() == 0);
+  CHECK(f.persistCalls == 0);
+}
 int main() {
+  testOfflineDisabledDoesNotTouchLocalPinState();
+  testServerPinVerifierVector();
   testOnlineSuccessUpdatesCache();
   testDefinitiveDeclineQueuesNothing();
   testInvalidPinReportsAttemptsLeft();
   testRetriesReuseTxnUuidThenStatusConfirms();
   testRetryWindowStopsAfterFifteenSeconds();
   testUnknownStatusOfflineAllowedQueuesPayment();
+  testOfflinePaymentRequiresDurablePersistence();
   testNotFoundOfflineRejectedWhenOverMax();
   testStatusUnknownShowsTxnForAdmin();
   testOfflineWrongPinLocksAfterThree();

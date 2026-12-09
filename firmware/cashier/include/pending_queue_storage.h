@@ -7,7 +7,7 @@
 
 class PendingQueueStorage {
  public:
-  bool begin(mgroup::PendingQueue& queue);
+  bool begin(mgroup::PendingQueue& queue, bool allowFormatIfUnmounted = false);
   bool save(const mgroup::PendingQueue& queue);
   uint64_t generation() const { return generation_; }
   size_t corruptRecords() const { return corruptRecords_; }

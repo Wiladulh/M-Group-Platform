@@ -82,11 +82,24 @@ void CashierPay::refreshCacheBalance(const std::string& uid, int64_t balanceAfte
   const int64_t nowS = clock_.epochSeconds();
   if (nowS != 0) updated.snapshotTs = nowS;
   cache_.upsert(updated);
+  cache_.recordPinSuccess(uid);
 }
 
 PayResult CashierPay::offlinePath(const PayInput& input, bool serverSaysNotProcessed) {
   PayResult result;
   result.txnUuid = input.txnUuid;
+
+  if (!settings_.enabled) {
+    result.code = "OFFLINE_DISABLED";
+    if (serverSaysNotProcessed) {
+      result.outcome = PayResult::Outcome::OfflineRejected;
+      result.message = "Mode offline dinonaktifkan";
+    } else {
+      result.outcome = PayResult::Outcome::StatusUnknown;
+      result.message = "STATUS TIDAK PASTI, hubungi admin";
+    }
+    return result;
+  }
 
   if (!settings_.enabled) {
     result.code = "OFFLINE_DISABLED";
@@ -129,7 +142,7 @@ PayResult CashierPay::offlinePath(const PayInput& input, bool serverSaysNotProce
     txn.price = input.amount;
     txn.offlineTs = input.ts;
     txn.slotNo = 0;
-    txn.dispenseResult = "ok";
+    txn.dispenseResult.clear();
     if (!queue_.enqueue(txn)) {
       result.outcome = PayResult::Outcome::StatusUnknown;
       result.message = "STATUS TIDAK PASTI, hubungi admin";

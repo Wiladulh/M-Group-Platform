@@ -1,6 +1,7 @@
 #include "mgroup_member_cache.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace mgroup {
 
@@ -13,7 +14,11 @@ CacheEntry* MemberCache::findMutable(const std::string& uid) {
 
 bool MemberCache::upsert(const CacheEntry& entry) {
   if (CacheEntry* existing = findMutable(entry.uid)) {
-    *existing = entry;
+    CacheEntry updated = entry;
+    if (updated.pinVerifier == existing->pinVerifier && updated.pinSalt == existing->pinSalt) {
+      updated.localFailCount = std::max(updated.localFailCount, existing->localFailCount);
+    }
+    *existing = std::move(updated);
     return true;
   }
   if (entries_.size() >= kCapacity) return false;

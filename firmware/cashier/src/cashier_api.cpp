@@ -1,8 +1,11 @@
 #include "cashier_api.h"
 
+#include <WiFi.h>
+
 #include <ArduinoJson.h>
 #include <algorithm>
 #include <cstring>
+#include <cstdio>
 #include <ctime>
 #include <utility>
 
@@ -157,9 +160,10 @@ bool CashierApi::syncPending(const std::vector<mgroup::PendingTxn>& items,
   requestDoc["batch_uuid"] = batchUuid;
   JsonArray requestItems = requestDoc["items"].to<JsonArray>();
   for (const auto& txn : items) {
-    // This endpoint adapter is for manual Cashier payments. Vending records
-    // require the product/slot mapping contract and must not be misencoded.
-    if (txn.slotNo != 0 || !txn.productId.empty()) return false;
+    if (txn.slotNo != 0 || !txn.productId.empty() || txn.txnUuid.empty() ||
+        txn.txnUuid.size() > 36 || txn.uid.empty() || txn.price <= 0 || txn.offlineTs < 0) {
+      return false;
+    }
     JsonObject item = requestItems.add<JsonObject>();
     item["txn_uuid"] = txn.txnUuid;
     item["uid"] = txn.uid;
@@ -185,23 +189,39 @@ bool CashierApi::syncPending(const std::vector<mgroup::PendingTxn>& items,
       responseDoc["batch_uuid"].as<String>() != batchUuid ||
       !responseDoc["results"].is<JsonArray>()) return false;
 
-  JsonArray results = responseDoc["results"].as<JsonArray>();
-  std::vector<std::pair<std::string, size_t>> resultCounts;
-  resultCounts.reserve(items.size());
-  for (const auto& txn : items) resultCounts.emplace_back(txn.txnUuid, 0);
+  JsonArrayConst results = responseDoc["results"].as<JsonArrayConst>();
+  std::vector<std::string> seen;
+  seen.reserve(items.size());
+  acknowledgedTxnUuids.reserve(items.size());
 
-  for (JsonVariant result : results) {
-    if (!result["txn_uuid"].is<const char*>() || !result["status"].is<const char*>()) continue;
-    const String status = result["status"].as<String>();
-    if (status != "ACCEPTED" && status != "DUPLICATE") continue;
+  for (JsonVariantConst result : results) {
+    if (!result["txn_uuid"].is<const char*>() || !result["status"].is<const char*>()) {
+      return false;
+    }
     const std::string txnUuid = result["txn_uuid"].as<std::string>();
-    for (auto& count : resultCounts) {
-      if (count.first == txnUuid) ++count.second;
+    const auto input = std::find_if(items.begin(), items.end(), [&](const auto& item) {
+      return item.txnUuid == txnUuid;
+    });
+    if (input == items.end() ||
+        std::find(seen.begin(), seen.end(), txnUuid) != seen.end()) return false;
+
+    const String status = result["status"].as<String>();
+    if (status != "ACCEPTED" && status != "DUPLICATE" && status != "REJECTED") {
+      return false;
+    }
+    seen.push_back(txnUuid);
+    acknowledgedTxnUuids.push_back(txnUuid);
+
+    if (status == "REJECTED") {
+      const char* reason = result["reason"] | "UNKNOWN";
+      Serial.printf("Offline Cashier transaction rejected by server: %s (%s)\n",
+                    txnUuid.c_str(), reason);
     }
   }
 
-  for (const auto& count : resultCounts) {
-    if (count.second == 1) acknowledgedTxnUuids.push_back(count.first);
+  if (seen.size() != items.size()) {
+    acknowledgedTxnUuids.clear();
+    return false;
   }
   return true;
 }
@@ -235,11 +255,38 @@ bool CashierApi::refreshMemberCache(mgroup::MemberCache& cache) {
   if (deserializeJson(document, responseBody) ||
       !document["cache_version"].is<uint64_t>() ||
       !document["entries"].is<JsonArray>()) return false;
+
+  const uint64_t serverVersion = document["cache_version"].as<uint64_t>();
   JsonArrayConst entries = document["entries"].as<JsonArrayConst>();
   if (entries.size() > mgroup::MemberCache::kCapacity) return false;
 
-  mgroup::MemberCache refreshed;
-  const time_t now = time(nullptr);
+  auto parseSnapshotTime = [](const char* value, int64_t& output) {
+    int year = 0;
+    int month = 0;
+    int day = 0;
+    int hour = 0;
+    int minute = 0;
+    int second = 0;
+    if (value == nullptr ||
+        std::sscanf(value, "%4d-%2d-%2dT%2d:%2d:%2d", &year, &month, &day,
+                    &hour, &minute, &second) != 6 ||
+        month < 1 || month > 12 || day < 1 || day > 31 ||
+        hour < 0 || hour > 23 || minute < 0 || minute > 59 ||
+        second < 0 || second > 59) return false;
+
+    year -= month <= 2;
+    const int era = (year >= 0 ? year : year - 399) / 400;
+    const unsigned yearOfEra = static_cast<unsigned>(year - era * 400);
+    const unsigned adjustedMonth = static_cast<unsigned>(month + (month > 2 ? -3 : 9));
+    const unsigned dayOfYear = (153 * adjustedMonth + 2) / 5 + static_cast<unsigned>(day - 1);
+    const unsigned dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear;
+    const int64_t days = static_cast<int64_t>(era) * 146097 + dayOfEra - 719468;
+    output = days * 86400 + hour * 3600 + minute * 60 + second;
+    return output > 0;
+  };
+
+  std::vector<mgroup::CacheEntry> decoded;
+  decoded.reserve(entries.size());
   for (JsonVariantConst value : entries) {
     if (!value["uid"].is<const char*>() ||
         !value["member_code"].is<const char*>() ||
@@ -250,29 +297,100 @@ bool CashierApi::refreshMemberCache(mgroup::MemberCache& cache) {
         !value["pin_salt"].is<const char*>() ||
         !value["local_fail_count"].is<uint32_t>() ||
         !value["entry_version"].is<uint64_t>() ||
+        !value["snapshot_ts"].is<const char*>() ||
         !value["card_status"].is<const char*>()) return false;
 
     const String cardStatus = value["card_status"].as<String>();
-    if (cardStatus != "ACTIVE") continue;
+    if (cardStatus != "ACTIVE" && cardStatus != "INACTIVE") return false;
+
     mgroup::CacheEntry entry;
     entry.uid = value["uid"].as<std::string>();
     entry.memberCode = value["member_code"].as<std::string>();
     entry.name = value["name"].as<std::string>();
-    entry.balanceSnapshot = value["balance_snapshot"].as<int64_t>();
-    entry.offlineAllowance = value["offline_allowance"].as<int64_t>();
     entry.pinVerifier = value["pin_verifier"].as<std::string>();
     entry.pinSalt = value["pin_salt"].as<std::string>();
+    entry.balanceSnapshot = value["balance_snapshot"].as<int64_t>();
+    entry.offlineAllowance = value["offline_allowance"].as<int64_t>();
     entry.localFailCount = value["local_fail_count"].as<uint32_t>();
     entry.entryVersion = value["entry_version"].as<uint64_t>();
-    entry.cardActive = true;
-    entry.snapshotTs = now >= 1700000000 ? static_cast<int64_t>(now) : 0;
-    if (entry.uid.empty() || entry.uid.size() > 32 ||
-        entry.balanceSnapshot < 0 || entry.offlineAllowance < 0 ||
-        entry.pinVerifier.size() != 64 || entry.pinSalt.size() != 32 ||
-        entry.localFailCount >= mgroup::MemberCache::kLocalPinLimit ||
-        !refreshed.upsert(entry)) return false;
+    entry.cardActive = cardStatus == "ACTIVE";
+    if (!parseSnapshotTime(value["snapshot_ts"].as<const char*>(), entry.snapshotTs)) return false;
+
+    const bool noVerifier = entry.pinVerifier.empty() && entry.pinSalt.empty();
+    const bool validVerifier = entry.pinVerifier.size() == 64 && entry.pinSalt.size() == 32;
+    if (entry.uid.empty() || entry.uid.size() > 32 || entry.memberCode.empty() ||
+        entry.name.empty() || (!noVerifier && !validVerifier) ||
+        entry.balanceSnapshot < 0 || entry.offlineAllowance < 0) return false;
+    decoded.push_back(std::move(entry));
   }
-  refreshed.setCacheVersion(document["cache_version"].as<uint64_t>());
-  cache = refreshed;
+
+  mgroup::MemberCache updated = cache;
+  std::vector<std::string> staleUids;
+  for (const auto& current : updated.entries()) {
+    const auto found = std::find_if(decoded.begin(), decoded.end(), [&](const auto& entry) {
+      return entry.uid == current.uid;
+    });
+    if (found == decoded.end()) staleUids.push_back(current.uid);
+  }
+  for (const auto& uid : staleUids) updated.remove(uid);
+  for (const auto& entry : decoded) {
+    if (!updated.upsert(entry)) return false;
+  }
+  updated.setCacheVersion(serverVersion);
+  cache = std::move(updated);
+  return true;
+}
+bool CashierApi::topup(const String& uid, const String& memberPin, int64_t amount,
+                       uint32_t operatorNo, const String& operatorPin,
+                       const String& txnUuid, int64_t timestamp,
+                       String& memberName, int64_t& balanceBefore,
+                       int64_t& balanceAfter, String& errorCode) {
+  if (!secureTransport()) {
+    errorCode = "HTTPS_REQUIRED_FOR_OPERATOR_PIN";
+    return false;
+  }
+  if (uid.length() == 0 || memberPin.length() != 4 || operatorPin.length() != 6 ||
+      amount <= 0 || amount % 1000 != 0 || operatorNo == 0 ||
+      txnUuid.length() == 0 || txnUuid.length() > 36) {
+    errorCode = "VALIDATION_ERROR";
+    return false;
+  }
+
+  JsonDocument document;
+  document["txn_uuid"] = txnUuid;
+  document["uid"] = uid;
+  document["amount"] = amount;
+  document["operator_no"] = operatorNo;
+  document["operator_pin"] = operatorPin;
+  document["pin"] = memberPin;
+  document["ts"] = timestamp;
+  String body;
+  serializeJson(document, body);
+
+  int statusCode = 0;
+  String responseBody;
+  if (!request("POST", "/api/v1/topups", body, statusCode, responseBody)) {
+    errorCode = "SERVER_UNREACHABLE";
+    return false;
+  }
+  JsonDocument result;
+  if (deserializeJson(result, responseBody)) {
+    errorCode = "INVALID_RESPONSE";
+    return false;
+  }
+  if (statusCode != 200) {
+    errorCode = result["error"]["code"] | "HTTP_ERROR";
+    return false;
+  }
+  if (!result["full_name"].is<const char*>() ||
+      !result["balance_before"].is<int64_t>() ||
+      !result["balance_after"].is<int64_t>() ||
+      result["status"] != "COMPLETED") {
+    errorCode = "INVALID_RESPONSE";
+    return false;
+  }
+  memberName = result["full_name"].as<String>();
+  balanceBefore = result["balance_before"].as<int64_t>();
+  balanceAfter = result["balance_after"].as<int64_t>();
   return true;
 }

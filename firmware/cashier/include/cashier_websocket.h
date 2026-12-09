@@ -13,6 +13,7 @@ class CashierWebSocket {
   void begin(const String& baseUrl, const String& deviceId, const String& deviceToken,
              const String& caCertificate, MessageHandler handler);
   void loop();
+  void stopUntilReboot();
   bool connected() const { return connected_; }
   bool sendCardScanned(const String& sessionUuid, const String& uid, int64_t timestamp);
   bool sendPinSubmitted(const String& sessionUuid, const String& pin, const String& confirm);
@@ -33,6 +34,7 @@ class CashierWebSocket {
   String hardwareMac_;
   MessageHandler handler_;
   uint32_t lastPingMs_ = 0;
-  uint32_t sequence_ = 0;
+  uint32_t lastPongMs_ = 0;
   bool connected_ = false;
+  bool reconnectDisabled_ = false;
 };

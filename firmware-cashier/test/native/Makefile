@@ -5,7 +5,8 @@ CASHIER := ../..
 COMMON := ../../../firmware-common
 SRC := $(CASHIER)/core/cashier_pay.cpp \
        $(COMMON)/src/mgroup_util.cpp $(COMMON)/src/mgroup_offline_policy.cpp \
-       $(COMMON)/src/mgroup_member_cache.cpp $(COMMON)/src/mgroup_pending_queue.cpp
+       $(COMMON)/src/mgroup_member_cache.cpp $(COMMON)/src/mgroup_pending_queue.cpp \
+       $(COMMON)/src/mgroup_pin_verifier.cpp
 INC := -I$(CASHIER)/core -I$(COMMON)/include
 
 test_cashier_pay: test_cashier_pay.cpp $(SRC)

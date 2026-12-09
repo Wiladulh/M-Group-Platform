@@ -1,0 +1,456 @@
+==========================================================================
+AUDIT FIRMWARE CASHIER (firmware/cashier)
+==========================================================================
+
+Tanggal audit : 2026-12-09
+Yang diaudit  : seluruh isi firmware/cashier/ pada origin/main
+                (commit 572b176 dan turunannya)
+Dibandingkan  : SPEC_CASHIER.md (v1.5), m-group-platform-spec.md (v1.6),
+                dan kode server di server/app/
+Status        : HANYA AUDIT. Belum ada kode yang diubah. Skrip perbaikan
+                di dokumen ini adalah contoh yang baru dijalankan setelah
+                Anda menyetujuinya.
+
+
+--------------------------------------------------------------------------
+1. RINGKASAN (BACA INI DULU)
+--------------------------------------------------------------------------
+
+Secara umum firmware ini sudah rapi. Struktur folder, konfigurasi
+PlatformIO, dan cara memakai kode bersama (firmware-common dan
+firmware-cashier) sudah benar. Semua alamat endpoint, nama field JSON,
+dan tipe pesan WebSocket sudah cocok dengan server.
+
+Ada 1 bug yang perlu diperbaiki, 2 risiko yang bisa membuat transaksi
+gagal atau saldo salah, 1 kemungkinan error saat kompilasi, dan 1
+keputusan produk yang harus Anda tentukan.
+
+Daftar singkat:
+
+  ID     Jenis        Tingkat   Ringkasan
+  -----  -----------  --------  ----------------------------------------
+  F-01   BUG          Tinggi    Satu kartu tanpa verifier PIN membuat
+                                   seluruh cache member gagal diperbarui.
+  F-02   RISIKO       Tinggi    txn_uuid bisa lebih dari 36 karakter,
+                                   sehingga pembayaran ditolak server
+                                   terus-menerus.
+  F-03   KOMPILASI    Sedang    String(int64_t) kemungkinan ambigu di
+                                   ESP32, bisa gagal build.
+  F-04   KEPUTUSAN    Sedang    Offline selalu dimatikan paksa, tidak
+                                   mengikuti pengaturan server/spec.
+  F-05   RISIKO       Sedang    Top-up bisa terkredit dua kali dalam
+                                   kondisi jaringan tertentu.
+  F-06   BELUM DICEK  -         Beberapa file belum diperiksa baris
+                                   demi baris (lihat bagian 6).
+
+
+--------------------------------------------------------------------------
+2. CARA MEMBACA TEMUAN INI
+--------------------------------------------------------------------------
+
+Setiap temuan punya 5 bagian:
+
+  - LOKASI    : file dan fungsi tempat masalah berada.
+  - MASALAH   : apa yang salah, dalam bahasa biasa.
+  - ALASAN    : kenapa ini dianggap masalah (dengan bukti dari kode).
+  - DAMPAK    : apa yang terjadi di lapangan kalau tidak diperbaiki.
+  - PERBAIKAN : skrip yang bisa langsung disalin. Sudah diberi penanda
+                mana yang diganti dan mana yang ditambah.
+
+Arti tingkat:
+  Tinggi  = bisa membuat transaksi atau saldo salah. Perbaiki sebelum
+            dipakai di lapangan.
+  Sedang  = perlu diperbaiki, tetapi tidak langsung merusak saldo.
+
+
+--------------------------------------------------------------------------
+3. TEMUAN DETAIL
+--------------------------------------------------------------------------
+
+==========================================================================
+F-01  BUG: satu kartu tanpa verifier PIN menggagalkan seluruh cache
+==========================================================================
+
+LOKASI
+  src/cashier_api.cpp, fungsi CashierApi::refreshMemberCache()
+
+MASALAH
+  Saat membaca daftar member dari server, firmware memeriksa setiap
+  field dengan ketat. Field pin_verifier dan pin_salt diperiksa dengan
+  is<const char*>(). Kalau server mengirim null untuk field itu, cek ini
+  gagal dan seluruh fungsi langsung return false. Akibatnya satu kartu
+  saja sudah cukup untuk membuat seluruh cache tidak pernah ter-update.
+
+ALASAN
+  a) Server memang bisa mengirim null. Di server/app/schemas/sync.py
+     tertulis: "Null when the card has no offline verifier yet, and the
+     device must then refuse offline PIN checks." Artinya null adalah
+     kondisi yang sah, dan firmware diminta menolak PIN offline untuk
+     kartu itu, bukan menolak seluruh cache.
+
+  b) Kode firmware sendiri sebenarnya sudah menangani kondisi ini di
+     bagian bawah fungsi (variabel noVerifier). Jadi pemeriksaan awal
+     yang bertentangan dengan logika itu sendiri.
+
+  c) Aman untuk diperbaiki: verifyOfflinePin() di firmware-common
+     (mgroup_pin_verifier.cpp baris 162) langsung return false kalau
+     verifier atau salt kosong. Jadi kartu tanpa verifier tidak akan
+     pernah bisa lolos PIN offline.
+
+  d) Saat ini binding selalu mengisi verifier (server/app/services/
+     binding.py baris 189-202), jadi kasusnya jarang terjadi. Tetapi
+     begitu terjadi, efeknya besar: cache berhenti diperbarui.
+
+DAMPAK
+  Cache member di perangkat membeku pada versi lama. Kartu yang baru
+  diblokir atau saldo yang baru berubah tidak ikut diperbarui.
+
+PERBAIKAN
+  Ganti dua baris pemeriksaan ini di dalam kondisi "if (!value[...]":
+
+  HAPUS baris ini:
+      !value["pin_verifier"].is<const char*>() ||
+      !value["pin_salt"].is<const char*>() ||
+
+  Lalu, di bagian yang mengisi entry, GANTI dua baris ini:
+      entry.pinVerifier = value["pin_verifier"].as<std::string>();
+      entry.pinSalt = value["pin_salt"].as<std::string>();
+
+  DENGAN:
+      entry.pinVerifier = value["pin_verifier"].is<const char*>()
+                              ? value["pin_verifier"].as<std::string>()
+                              : std::string();
+      entry.pinSalt = value["pin_salt"].is<const char*>()
+                          ? value["pin_salt"].as<std::string>()
+                          : std::string();
+
+  Penjelasan: kalau null, verifier diisi string kosong. Pemeriksaan
+  "noVerifier" yang sudah ada di bawahnya menerima string kosong itu,
+  dan verifyOfflinePin() akan menolak PIN offline untuk kartu tersebut.
+
+CARA CEK
+  Setelah perbaikan, uji dengan membuat satu member baru tanpa
+  verifier (atau ubah satu baris di database uji) lalu panggil refresh
+  cache. Cache harus tetap terisi, dan kartu tersebut tidak bisa
+  dipakai untuk bayar offline.
+
+
+==========================================================================
+F-02  RISIKO: txn_uuid bisa lebih dari 36 karakter
+==========================================================================
+
+LOKASI
+  src/main.cpp, fungsi newTransactionUuid() dan submitPayment()
+
+MASALAH
+  txn_uuid dibuat dengan pola:
+      <device_id>-<boot_counter>-<sequence>-<8 hex acak>
+
+  Tidak ada pemeriksaan panjang sebelum dikirim ke server.
+
+ALASAN
+  a) device_id di server bisa sampai 16 karakter
+     (server/app/models/device.py baris 40, String(16)).
+
+  b) Panjang total = panjang device_id + digit(boot) + digit(sequence)
+     + 11 (tiga tanda "-", satu tanda "-" lagi, dan 8 karakter acak).
+     Contoh: device_id 16 karakter + boot 2 digit + sequence 2 digit
+     = 31 karakter (aman). Tetapi 16 + boot 3 digit + sequence 7 digit
+     = 37 karakter (MELEBIHI batas).
+
+  c) Server menolak txn_uuid di atas 36 karakter
+     (server/app/schemas/payment.py: max_length=36). Penolakan ini
+     deterministik: pembayaran yang sama akan selalu ditolak.
+
+  d) Sync offline sudah memeriksa panjang (syncPending: size() > 36),
+     tetapi jalur pembayaran online tidak.
+
+DAMPAK
+  Pembayaran dengan UUID terlalu panjang selalu gagal. Karena firmware
+  mencoba ulang, bisa terjadi siklus gagal berulang dan antrean macet.
+
+PERBAIKAN
+  Langkah 1 (wajib, di firmware): cegah pengiriman pembayaran yang
+  terlalu panjang. Di submitPayment(), GANTI baris ini:
+
+      input.txnUuid = newTransactionUuid().c_str();
+
+  DENGAN:
+
+      const String txnUuid = newTransactionUuid();
+      if (txnUuid.length() > 36) {
+        show("GAGAL", "ID perangkat terlalu panjang");
+        return;
+      }
+      input.txnUuid = txnUuid.c_str();
+
+  Catatan: pastikan submitPayment() tidak mengembalikan nilai. Di kode
+  yang diaudit fungsi ini bertipe void, jadi "return;" sudah benar.
+
+  Langkah 2 (disarankan, perubahan server, dibahas terpisah): batasi
+  device_id di portal admin menjadi 12 karakter. Dengan 12 karakter,
+  batas aman menjadi boot + sequence ≤ 13 digit, yang jauh lebih
+  longgar.
+
+CARA CEK
+  Tes manual: ubah device_id di server menjadi 16 karakter, lalu cek
+  bahwa layar menampilkan pesan error dan tidak ada request yang
+  dikirim ke server.
+
+
+==========================================================================
+F-03  KOMPILASI: String(int64_t) kemungkinan ambigu
+==========================================================================
+
+LOKASI
+  src/main.cpp baris 224, 298, 389, dan 482.
+  Pola: String(balanceAfter), String(result.balanceAfter),
+        String(reply.balanceAfter), String(balance)
+
+MASALAH
+  Variabel saldo bertipe int64_t. Di ESP32, int64_t adalah "long long".
+  Konstruktor String di Arduino tidak punya overload untuk "long long".
+  Compiler harus memilih dari beberapa konversi yang setara (int, long,
+  unsigned, float, double), sehingga bisa terjadi error "ambiguous
+  overload".
+
+ALASAN
+  Ini perkiraan berdasarkan aturan C++ dan API Arduino String. Saya
+  belum bisa menjalankan PlatformIO di sesi audit ini, jadi belum
+  terkonfirmasi. Karena itu dianggap "kemungkinan". Cara pastinya:
+  jalankan build (lihat bagian 7).
+
+DAMPAK
+  Build gagal. Kalau ternyata tidak gagal, perbaikan ini tetap aman
+  dan membuat kode lebih jelas.
+
+PERBAIKAN
+  a) TAMBAHKAN fungsi pembantu ini di bagian atas main.cpp, sebelum
+     fungsi pertama yang memakainya:
+
+      String formatRupiah(int64_t value) {
+        char buffer[24];
+        snprintf(buffer, sizeof(buffer), "%lld", static_cast<long long>(value));
+        return String(buffer);
+      }
+
+  b) GANTI keempat pemanggilan:
+
+      String(balanceAfter)         -> formatRupiah(balanceAfter)
+      String(result.balanceAfter)  -> formatRupiah(result.balanceAfter)
+      String(reply.balanceAfter)   -> formatRupiah(reply.balanceAfter)
+      String(balance)              -> formatRupiah(balance)
+
+  Contoh hasil akhir:
+      show("TOP-UP BERHASIL", "Saldo Rp " + formatRupiah(balanceAfter));
+
+CARA CEK
+  Build berhasil, dan angka saldo di layar sama dengan saldo di server.
+
+
+==========================================================================
+F-04  KEPUTUSAN: offline selalu dimatikan paksa
+==========================================================================
+
+LOKASI
+  src/main.cpp:
+    - baris 280, di dalam submitPayment()
+    - baris 327, di dalam refreshServerState()
+    - baris 739, di dalam setup()
+
+  Catatan koreksi: pada audit awal (sebelum dokumen ini) saya menyebut
+  baris 280 berada di setup(). Itu keliru. Baris 280 ada di
+  submitPayment(), dan setup() yang mematikan offline ada di baris 739.
+
+MASALAH
+  Di tiga tempat, offlineSettings.enabled diset ke false. Akibatnya
+  pembayaran offline tidak pernah aktif, walaupun server mengirim
+  offline_enabled = true untuk perangkat ini.
+
+ALASAN
+  a) Komentar di baris 327 menyebut alasannya: "Offline debit remains
+     gated pending PIN-failure reconciliation." Artinya ini keputusan
+     sengaja, menunggu mekanisme rekonsiliasi kegagalan PIN.
+
+  b) Spec v1.5 dan v1.6 mengatur offline per perangkat dari portal
+     (offline_enabled di /api/v1/device/config). Firmware saat ini
+     tidak mengikuti pengaturan itu.
+
+  c) Pengaturan di baris 280 dan 739 berlaku sebelum pembayaran apa
+     pun, jadi walaupun nanti rekonsiliasi siap, offline tetap mati
+     kecuali ketiga baris ini diubah.
+
+KEPUTUSAN YANG PERLU ANDA AMBIL
+  Pilih salah satu:
+
+  Opsi A (tetap mati sampai rekonsiliasi siap):
+      Tidak perlu perubahan. Tambahkan catatan di README bahwa offline
+      sengaja dimatikan di versi ini.
+
+  Opsi B (ikuti server, sesuai spec):
+      HAPUS ketiga baris ini:
+          offlineSettings.enabled = false;                  (baris 280)
+          offlineSettings.enabled = false;  // Offline ...  (baris 327)
+          offlineSettings.enabled = false;                  (baris 739)
+      Baris 744 juga bisa dihapus karena menjadi tidak perlu:
+          offlineSettings.enabled = offlineSettings.enabled && memberCacheStorageReady;
+      (Ganti dengan pemeriksaan memberCacheStorageReady di tempat
+      offline dipakai, supaya offline tetap mati kalau cache belum siap.)
+
+  Saran saya: pilih Opsi A untuk versi ini, lalu buat tiket terpisah
+  untuk rekonsiliasi PIN gagal. Opsi B hanya aman setelah tiket itu
+  selesai.
+
+CARA CEK
+  Opsi A: pembayaran dengan Wi-Fi mati harus menampilkan pesan
+  "tidak bisa bayar", bukan memotong saldo offline.
+  Opsi B: uji dengan Wi-Fi mati dan offline_enabled = true di portal.
+
+
+==========================================================================
+F-05  RISIKO: top-up bisa terkredit dua kali
+==========================================================================
+
+LOKASI
+  src/main.cpp, fungsi resolvePendingTopup() (sekitar baris 367-395)
+
+MASALAH
+  Saat top-up tidak mendapat jawaban (koneksi putus), firmware
+  menyimpan txn_uuid. Setelah perangkat memeriksa server dan mendapat
+  "tidak ditemukan" selama 30 detik, firmware menghapus txn_uuid itu
+  dan operator bisa memulai top-up baru.
+
+ALASAN
+  a) Request asli bisa tertunda di jaringan lebih dari 30 detik.
+     Setelah firmware menghapus UUID, request itu tetap bisa sampai ke
+     server dan diproses.
+
+  b) Operator tidak tahu bahwa top-up pertama mungkin sudah masuk, lalu
+     mengulang top-up dengan UUID baru. Dua UUID berbeda berarti server
+     menganggapnya dua transaksi berbeda, dan saldo terkredit dua kali
+     untuk satu kali pembayaran tunai.
+
+  c) Server tidak punya batas waktu untuk menolak request yang sangat
+     terlambat, jadi pencegahan harus ada di firmware dan prosedur.
+
+DAMPAK
+  Saldo member bertambah lebih dari uang yang diterima. Ini kerugian
+  nyata dan sulit dibalik tanpa penyesuaian manual.
+
+PERBAIKAN (minimal, disarankan)
+  Perpanjang batas tunggu dari 30 detik menjadi 10 menit, dan tampilkan
+  pesan kepada operator. Di resolvePendingTopup(), GANTI:
+
+      if (started > 0 && now > started && now - started >= 30) {
+
+  DENGAN:
+
+      constexpr int64_t kTopupNotFoundTimeoutS = 600;  // 10 menit
+      if (started > 0 && now > started &&
+          now - started >= kTopupNotFoundTimeoutS) {
+
+  Dan TAMBAHKAN satu baris setelah blok "preferences.remove(...)"
+  di dalam if itu:
+
+      show("TOP-UP", "Cek saldo member sebelum top-up ulang");
+
+PERBAIKAN (lebih aman, untuk dipertimbangkan nanti)
+  Jangan hapus pending_topup_uuid sama sekali sampai operator
+  mengonfirmasi secara manual. Ini butuh layar konfirmasi baru.
+  Dicatat sebagai pekerjaan lanjutan, bukan bagian dari perbaikan ini.
+
+CARA CEK
+  Matikan Wi-Fi tepat setelah menekan konfirmasi top-up. Nyalakan
+  kembali. Pastikan firmware tidak langsung membuat top-up baru, dan
+  saldo hanya bertambah sekali.
+
+
+==========================================================================
+F-06  BELUM DICEK: file yang belum dibaca baris per baris
+==========================================================================
+
+Berikut file yang belum saya periksa secara mendalam. Ini bukan tanda
+ada masalah, hanya batas audit:
+
+  - src/member_cache_storage.cpp
+  - src/pending_queue_storage.cpp
+  - include/member_cache_storage.h, include/pending_queue_storage.h,
+    include/offline_pin_verifier.h, include/cashier_websocket.h
+  - README.md
+  - Bagian layar dan state machine di main.cpp (dicek secara umum,
+    bukan per baris)
+
+Yang perlu dicek khusus:
+  - Penyimpanan pending queue: pastikan data tidak hilang saat reboot
+    (NVS atau LittleFS) dan batasnya cocok dengan spec.
+  - Penyimpanan member cache: pastikan kapasitas 100 entri ditegakkan.
+
+
+--------------------------------------------------------------------------
+4. YANG SUDAH SESUAI (TIDAK PERLU DIUBAH)
+--------------------------------------------------------------------------
+
+  [x] Konfigurasi build: platformio.ini menunjuk ke
+      firmware-common/include dan firmware-cashier/core dengan path
+      relatif yang benar.
+  [x] Wrapper shared_*.cpp meng-include file sumber dengan path yang
+      benar.
+  [x] Partisi OTA dan LittleFS (cashier_4mb_ota.csv) cocok untuk
+      ESP32 4MB.
+  [x] Endpoint: /api/v1/payments, /balance-check, /topups,
+      /transactions/{id}, /device/sync, /device/config,
+      /device/member-cache, dan WebSocket /ws/device.
+  [x] Field request dan response untuk pembayaran, cek saldo, top-up,
+      sync, konfigurasi, dan member cache sudah cocok dengan skema
+      server.
+  [x] Tipe pesan WebSocket dan aturan ack sudah cocok dengan
+      server/app/ws/protocol.py.
+  [x] Pin keypad: COL3=17 dan COL4=16 sesuai pins_cashier.h.
+  [x] Validasi top-up: kelipatan 1000, PIN member 4 digit, PIN operator
+      6 digit, operator_no > 0. Sesuai TopupRequestPayload.
+  [x] txn_uuid di pembayaran dibuat sekali dan dipakai ulang saat retry
+      (sesuai spec 6.5 langkah 5).
+  [x] Verifikasi PIN offline menolak verifier kosong
+      (firmware-common/src/mgroup_pin_verifier.cpp baris 162).
+  [x] Pesan error HTTPS_REQUIRED_FOR_OPERATOR_PIN hanya lokal di
+      firmware. Ini tidak dikirim ke server, jadi tidak ada masalah
+      kontrak.
+
+
+--------------------------------------------------------------------------
+5. URUTAN PERBAIKAN YANG DISARANKAN
+--------------------------------------------------------------------------
+
+  1. F-03 (kompilasi). Tanpa ini tidak bisa build, jadi kerjakan dulu.
+  2. F-01 (bug cache). Perubahan kecil dan aman.
+  3. F-02 (txn_uuid). Cegah pengiriman, lalu batasi device_id di server.
+  4. F-05 (top-up). Perpanjang batas tunggu sekarang, dan pertimbangkan
+     konfirmasi manual sebagai pekerjaan lanjutan.
+  5. F-04 (offline). Ikuti keputusan Anda. Saran: Opsi A dulu.
+  6. F-06. Baca file yang tersisa sebelum rilis.
+
+
+--------------------------------------------------------------------------
+6. CARA MENJALANKAN BUILD
+--------------------------------------------------------------------------
+
+  Dari folder firmware/cashier:
+
+      pio run
+
+  Kalau ada error kompilasi, kirimkan pesan errornya lengkap. Firmware
+  ini belum punya tes otomatis di folder test/ untuk perangkat, jadi
+  build adalah pemeriksaan utama.
+
+
+--------------------------------------------------------------------------
+7. STATUS
+--------------------------------------------------------------------------
+
+  Dokumen ini hanya audit. Tidak ada file kode yang diubah.
+  Skrip di bagian 3 adalah rancangan yang akan diterapkan setelah
+  disetujui, satu temuan per perubahan supaya mudah ditinjau.
+
+==========================================================================
+AKHIR DOKUMEN
+==========================================================================

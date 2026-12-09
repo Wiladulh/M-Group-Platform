@@ -1,5 +1,5 @@
 ==========================================================================
-AUDIT FIRMWARE CASHIER (firmware/cashier) - VERSI 2
+AUDIT FIRMWARE CASHIER (firmware/cashier) - VERSI 3
 ==========================================================================
 
 Tanggal audit    : 2026-12-09
@@ -9,10 +9,11 @@ Dibandingkan     : SPEC_CASHIER.md (v1.5), m-group-platform-spec.md (v1.6)
 Riwayat perbaikan:
   - PR #70 : dokumen audit versi 1 (6 temuan)
   - PR #71 : perbaikan F-01, F-02, F-05 (+ catatan F-04 di README)
-  - Dokumen ini : mencatat yang SUDAH selesai dan yang MASIH TERBUKA
+  - PR #72 : dokumen versi 2 (hanya temuan yang masih terbuka)
+  - PR #73 : dokumen versi 3 (rancangan N-01 tahap 2 dengan tombstone
+             di server, ack, dan pengiriman ulang)
 
-Isi dokumen ini hanya yang masih perlu tindakan. Dokumen lama sudah
-diganti seluruhnya.
+Isi dokumen ini hanya yang masih perlu tindakan.
 
 
 --------------------------------------------------------------------------
@@ -37,6 +38,8 @@ diganti seluruhnya.
 
 Temuan baru dari hasil perbaikan F-05:
   N-01   Top-up bisa terkunci permanen                TERBUKA (prioritas 1)
+           - tahap 1 (layar tampilkan UUID)           rancangan siap
+           - tahap 2 (reset dari portal + tombstone)  rancangan v3 siap
 
 
 --------------------------------------------------------------------------
@@ -52,6 +55,8 @@ Lokasi    : src/main.cpp
             - beginTopup()          (sekitar baris 153)
             - resolvePendingTopup() (sekitar baris 367-410)
             - submitTopup()         (sekitar baris 176-240)
+            src/cashier_websocket.cpp
+            - requiresAck()         (baris 27-31)
 
 MASALAH
   Setelah perbaikan F-05, UUID top-up tidak lagi dihapus ketika server
@@ -85,9 +90,12 @@ DAMPAK
   dipakai lagi. Satu-satunya jalan keluar sekarang: hapus NVS lewat
   reflash. Pembayaran tidak terpengaruh.
 
-PERBAIKAN TAHAP 1 (dianjurkan, firmware saja, cepat)
+
+--- N-01 TAHAP 1: layar menampilkan UUID (firmware saja, cepat) ---------
+
   Tujuan: admin bisa memeriksa UUID yang benar, dan layar menampilkan
-  UUID itu supaya operator bisa menyampaikannya.
+  UUID itu supaya operator bisa menyampaikannya. Tahap ini TIDAK membuka
+  kunci.
 
   a) TAMBAHKAN fungsi ini di main.cpp, sebelum beginTopup():
 
@@ -124,54 +132,146 @@ PERBAIKAN TAHAP 1 (dianjurkan, firmware saja, cepat)
 
       showTopupLock(pendingUuid);
 
-  d) Tambahkan di layar peringatan, supaya operator tahu prosedurnya
-     (hanya teks, tidak perlu kode tambahan).
-
   Cara admin memeriksa: cari txn_uuid di halaman transaksi/top-up
   portal. Kalau tidak ditemukan, berarti top-up tidak pernah diproses.
   Kalau ditemukan, berarti top-up sudah masuk dan jangan diulang.
 
-  Catatan: tahap 1 TIDAK membuka kunci. Kunci tetap terkunci sampai
-  tahap 2. Tahap 1 hanya memberi informasi yang cukup untuk admin.
 
-PERBAIKAN TAHAP 2 (rancangan, butuh perubahan server dan firmware)
-  Tujuan: admin bisa membuka kunci dari portal setelah memastikan
-  transaksi tidak ada di ledger.
+--- N-01 TAHAP 2: reset kunci dari portal (rancangan v3) ----------------
 
-  a) Server: tambahkan tipe pesan "topup.reset" di
-     server/app/ws/protocol.py (MessageType).
-  b) Server: tambahkan tombol di portal "Buka kunci top-up" untuk
-     perangkat cashier. Tombol hanya aktif bila:
-       - admin sudah memasukkan txn_uuid yang dicek, dan
-       - txn_uuid itu TIDAK ada di tabel transaksi/top-up.
-     Kirim pesan:
-       {"type":"topup.reset","data":{"txn_uuid":"<uuid>"}}
-  c) Firmware: di handleWebSocketMessage() tambahkan cabang:
+  Tujuan: admin bisa membuka kunci dari portal, dengan jaminan bahwa POST
+  lama yang tertunda TIDAK BISA mengkredit saldo setelah reset.
 
-      else if (messageType == "topup.reset") {
-        const String pending = preferences.getString("pending_topup_uuid", "");
-        if (pending.length() > 0 &&
-            pending == String(data["txn_uuid"] | "")) {
-          preferences.remove("pending_topup_uuid");
-          preferences.remove("pending_topup_started");
-          pendingTopupUnresolved = false;
-          pendingTopupWarningShown = false;
-          show("KUNCI TOP-UP DIBUKA", "Silakan ulangi");
-        }
-      }
+  Mengapa perlu tombstone (ini inti keamanannya):
+    Tanpa tombstone, urutannya bisa seperti ini:
+      1. POST top-up dikirim, tetapi lambat di jaringan.
+      2. Admin mengecek ledger: tidak ada. Admin reset kunci.
+      3. Operator mengulang top-up dengan UUID baru: saldo +X.
+      4. POST lama akhirnya sampai ke server: saldo +X lagi.
+    Hasilnya dua kali kredit untuk satu pembayaran tunai.
+    Tombstone mencegah langkah 4: setelah reset, server menolak UUID
+    lama itu, bahkan kalau POST-nya baru sampai.
 
-  Catatan keamanan: pesan ini hanya diterima dari koneksi WebSocket
-  yang sudah diautentikasi dengan device token, dan UUID harus cocok
-  dengan UUID yang tersimpan. Jadi tidak bisa dibuka sembarangan.
+  Prinsip:
+    - Reset diproses oleh server, bukan hanya tombol di frontend.
+    - Pengecekan ledger dan penulisan tombstone terjadi dalam satu
+      transaksi database (BEGIN IMMEDIATE, seperti pola yang sudah ada).
+    - Setiap POST /api/v1/topups dengan UUID bertombstone ditolak.
+    - Perangkat hanya dianggap terbuka setelah ack dari firmware.
+    - Reset yang belum sampai (perangkat offline) disimpan dan dikirim
+      ulang saat perangkat terhubung.
 
-CARA CEK
-  1. Matikan Wi-Fi tepat setelah konfirmasi top-up. Nyalakan lagi dan
-     tunggu 30 detik. Pastikan layar menampilkan UUID.
-  2. Cek UUID itu di portal: harus tidak ada.
-  3. (Tahap 2) Kirim topup.reset dari portal. Pastikan kunci terbuka
-     dan top-up bisa dilakukan lagi.
-  4. Cek juga kasus sebaliknya: request sampai ke server (COMPLETED).
-     Kunci harus lepas otomatis dan saldo hanya bertambah sekali.
+  A. SERVER (rancangan, belum dikerjakan)
+
+    S1. Tabel baru topup_resets:
+          txn_uuid       UNIQUE, panjang maks 36
+          device_id      perangkat yang dikunci
+          status         PENDING_DELIVERY | ACKED
+          created_by     admin yang melakukan reset
+          created_at, acked_at
+        Baris tidak pernah dihapus. Ukurannya kecil, dan dibutuhkan
+        selamanya untuk mencegah POST lama.
+
+    S2. Endpoint admin: POST /admin/cashiers/{id}/topup-reset
+        Input: txn_uuid. Dalam satu transaksi BEGIN IMMEDIATE:
+          - Cari txn_uuid di tabel transaksi dan top-up.
+            Kalau ADA (COMPLETED atau status lain): TOLAK dengan 409,
+            pesan "transaksi sudah tercatat, tidak boleh direset".
+          - Kalau sudah ada baris topup_resets untuk txn_uuid itu:
+            kembalikan baris yang ada (idempoten), jangan buat dua.
+          - Kalau belum ada: insert baris dengan status PENDING_DELIVERY.
+
+    S3. Penolakan POST lama: di services/topup.py, di awal transaksi
+        BEGIN IMMEDIATE, cek topup_resets untuk txn_uuid.
+        Kalau ada baris: TOLAK dengan error TOPUP_UUID_VOIDED (409),
+        dan jangan kredit saldo.
+        Ini menutup race condition: POST yang sampai setelah reset
+        selalu ditolak, karena pengecekan dan penulisan berjalan
+        berurutan di bawah lock database yang sama.
+
+    S4. Kirim pesan ke perangkat lewat WebSocket:
+          {"type":"topup.reset","data":{"txn_uuid":"<uuid>"}}
+        Tipe "topup.reset" harus didaftarkan di MessageType pada
+        server/app/ws/protocol.py.
+
+    S5. Status ACKED hanya diset saat server menerima ack dari
+        perangkat (pesan "ack" dengan id pesan yang sama).
+        Portal menampilkan "Kunci dibuka" hanya setelah status ACKED,
+        bukan setelah pesan dikirim. Kegagalan kirim tidak boleh
+        membuat portal menganggap kunci sudah terbuka.
+
+    S6. Pengiriman ulang: saat perangkat terhubung (setelah hello_ok),
+        server mengirim ulang semua baris PENDING_DELIVERY untuk
+        perangkat itu.
+
+    S7. Otorisasi: endpoint S2 hanya untuk admin yang sudah login dengan
+        CSRF. Pesan WebSocket hanya dikirim ke koneksi perangkat yang
+        sudah diautentikasi dengan device token.
+
+  B. FIRMWARE (rancangan, belum dikerjakan)
+
+    F2-1. Tambahkan "topup.reset" ke requiresAck() di
+          src/cashier_websocket.cpp. Saat ini tidak ada, jadi firmware
+          tidak mengirim ack dan server tidak tahu pesan diterima.
+
+          Ubah:
+            return type.startsWith("bind.") || type.startsWith("cache.") ||
+                   type.startsWith("card.") || type == "catalog.changed" ||
+                   type == "config.changed";
+
+          menjadi:
+            return type.startsWith("bind.") || type.startsWith("cache.") ||
+                   type.startsWith("card.") || type == "catalog.changed" ||
+                   type == "config.changed" || type == "topup.reset";
+
+    F2-2. TAMBAHKAN cabang ini di handleWebSocketMessage() (main.cpp):
+
+          else if (messageType == "topup.reset") {
+            const String pending = preferences.getString("pending_topup_uuid", "");
+            if (pending.length() > 0 &&
+                pending == String(data["txn_uuid"] | "")) {
+              preferences.remove("pending_topup_uuid");
+              preferences.remove("pending_topup_started");
+              pendingTopupUnresolved = false;
+              pendingTopupWarningShown = false;
+              show("KUNCI TOP-UP DIBUKA", "Silakan ulangi");
+            }
+          }
+
+          Urutan: handler membuka kunci dulu, lalu onEvent() mengirim ack
+          otomatis (karena F2-1). Ack dikirim walaupun UUID tidak cocok,
+          supaya server tahu pesan sudah diterima. Kunci hanya terbuka
+          kalau UUID cocok.
+
+    F2-3. Tambahkan TOPUP_UUID_VOIDED ke daftar error "definitif" di
+          submitTopup() (sekitar baris 226-232), bersama CARD_UNKNOWN dan
+          lainnya. Dengan begitu, kalau POST lama ditolak setelah reset,
+          firmware melepas kunci dan tidak menunggu selamanya.
+          Aman karena server sudah menjamin saldo tidak terkredit.
+
+  C. URUTAN KERJA
+    1. N-01 tahap 1 (firmware, layar tampilkan UUID).
+    2. Server S1 sampai S3 (tombstone). Ini bagian paling penting.
+    3. Server S4 sampai S7 (kirim, ack, kirim ulang, otorisasi).
+    4. Firmware F2-1 sampai F2-3.
+    5. Uji T1 sampai T7 di bawah.
+
+  D. UJI TAHAP 2
+    T1. Reset untuk UUID yang sudah COMPLETED: server menolak (409).
+    T2. Reset untuk UUID yang tidak ada, perangkat online: pesan terkirim,
+        ack diterima, kunci terbuka, status ACKED.
+    T3. POST lama dikirim SETELAH reset: server menolak
+        TOPUP_UUID_VOIDED, saldo tidak berubah, firmware melepas kunci.
+    T4. Perangkat offline saat reset: status PENDING_DELIVERY. Saat
+        perangkat kembali online, kunci terbuka dan status menjadi ACKED.
+    T5. Firmware belum ada F2-1 (ack tidak dikirim): portal tetap
+        menampilkan PENDING_DELIVERY, dan tidak dianggap terbuka.
+    T6. UUID tidak cocok dengan pending: firmware tidak membuka kunci,
+        tetapi tetap mengirim ack.
+    T7. Dua reset untuk UUID yang sama: idempoten, tidak ada error
+        ganda dan tidak ada baris ganda.
+    T8. Cek kasus normal: POST sampai ke server (COMPLETED). Kunci lepas
+        otomatis dan saldo hanya bertambah sekali.
 
 
 ==========================================================================
@@ -217,8 +317,8 @@ Kode belum bisa dianggap teruji sepenuhnya tanpa uji di perangkat.
         antrean utuh, tidak ada transaksi ganda, tidak ada data rusak.
 
   U-02  Top-up tertunda (N-01).
-        Lihat bagian "CARA CEK" di N-01. Ini harus lulus sebelum
-        perangkat dipakai di lapangan.
+        Lihat uji T1 sampai T8 di N-01 tahap 2, dan cara cek di tahap 1.
+        Ini harus lulus sebelum perangkat dipakai di lapangan.
 
   U-03  Cache member dengan dan tanpa PIN.
         Muat satu member dengan PIN dan satu tanpa PIN. Pastikan cache
@@ -253,10 +353,12 @@ Kode belum bisa dianggap teruji sepenuhnya tanpa uji di perangkat.
 --------------------------------------------------------------------------
 
   1. N-01 tahap 1 (layar menampilkan UUID). Kecil dan aman.
-  2. N-01 tahap 2 (topup.reset dari portal). Perlu server + firmware.
-  3. U-01 sampai U-05 di perangkat sungguhan.
-  4. R-01 (batas device_id 12 karakter di portal).
-  5. K-01 hanya setelah syarat terpenuhi.
+  2. N-01 tahap 2 server: tombstone (S1 sampai S3). Ini inti keamanan.
+  3. N-01 tahap 2 server: kirim, ack, kirim ulang (S4 sampai S7).
+  4. N-01 tahap 2 firmware (F2-1 sampai F2-3).
+  5. U-01 sampai U-05 di perangkat sungguhan.
+  6. R-01 (batas device_id 12 karakter di portal).
+  7. K-01 hanya setelah syarat terpenuhi.
 
 
 --------------------------------------------------------------------------
@@ -272,13 +374,16 @@ Kode belum bisa dianggap teruji sepenuhnya tanpa uji di perangkat.
 
 
 --------------------------------------------------------------------------
-6. KOREKSI DARI VERSI 1
+6. KOREKSI
 --------------------------------------------------------------------------
 
   - Versi 1 menulis bahwa baris 280 ada di setup(). Itu keliru. Baris 280
     ada di submitPayment(). setup() ada di baris 739.
   - Skrip F-05 di versi 1 (ubah 30 detik menjadi 10 menit) sudah tidak
     dipakai. Perilaku sekarang: kunci tidak dilepas otomatis. Lihat N-01.
+  - Versi 2 dan 3 mengganti rancangan tahap 2 yang lama. Rancangan lama
+    tidak punya tombstone dan tidak punya ack, jadi tidak aman terhadap
+    POST yang tertunda. Jangan dikerjakan sesuai versi 2.
 
 ==========================================================================
 AKHIR DOKUMEN

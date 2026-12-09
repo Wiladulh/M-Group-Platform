@@ -23,6 +23,14 @@ async def send_bind_start(
     return await manager.send_with_ack(device_id_pk, envelope)
 
 
+async def send_bind_pin_required(device_id_pk: int, session_uuid: str) -> bool:
+    envelope = EnvelopeEnvelope.build(
+        "bind.pin_required",
+        {"session_uuid": session_uuid},
+    )
+    return await manager.send_with_ack(device_id_pk, envelope)
+
+
 async def send_bind_error(device_id_pk: int, session_uuid: str, code: str, message: str) -> bool:
     envelope = EnvelopeEnvelope.build(
         "bind.error",

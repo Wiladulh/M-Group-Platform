@@ -75,10 +75,11 @@ class CashierPay {
 
   // verifyPin checks the 4-digit PIN against the local PBKDF2 verifier. It is used only offline.
   using PinVerifier = std::function<bool(const std::string& uid, const std::string& pin)>;
+  using QueuePersist = std::function<bool(const PendingQueue& queue)>;
 
   CashierPay(ServerLink& link, Clock& clock, MemberCache& cache, PendingQueue& queue,
              const OfflineSettings& settings, PinVerifier verifyPin, std::string deviceId,
-             uint32_t bootCounter);
+             uint32_t bootCounter, QueuePersist persistQueue);
 
   PayResult pay(const PayInput& input);
 
@@ -93,6 +94,7 @@ class CashierPay {
   PinVerifier verifyPin_;
   std::string deviceId_;
   uint32_t bootCounter_;
+  QueuePersist persistQueue_;
 };
 
 }  // namespace mgroup

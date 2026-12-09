@@ -64,6 +64,7 @@ class MemberCache {
   bool isPinLocked(const std::string& uid) const;
 
   size_t size() const { return entries_.size(); }
+  const std::vector<CacheEntry>& entries() const { return entries_; }
   uint64_t cacheVersion() const { return cacheVersion_; }
   void setCacheVersion(uint64_t version) { cacheVersion_ = version; }
   void clear();

@@ -12,7 +12,8 @@ namespace {
 bool hasForbidden(const PendingTxn& txn) {
   const std::string* fields[] = {&txn.txnUuid, &txn.uid, &txn.productId, &txn.dispenseResult};
   for (const std::string* f : fields) {
-    if (f->find('|') != std::string::npos || f->find('\n') != std::string::npos) return true;
+    if (f->find('|') != std::string::npos || f->find('\n') != std::string::npos ||
+        f->find('\r') != std::string::npos) return true;
   }
   return false;
 }
@@ -38,10 +39,13 @@ constexpr int64_t kMaxSlotNo = 16;
 
 // Semantic checks shared by enqueue() and load() (audit finding 5).
 bool validPendingTxn(const PendingTxn& txn) {
-  if (txn.txnUuid.empty() || txn.uid.empty()) return false;
-  if (txn.price <= 0 || txn.offlineTs < 0) return false;
-  if (txn.slotNo < 0 || txn.slotNo > kMaxSlotNo) return false;
-  if (hasForbidden(txn)) return false;
+  if (txn.txnUuid.empty() || txn.txnUuid.size() > 36 || txn.uid.empty() ||
+      txn.uid.size() > 32 || txn.price <= 0 || txn.offlineTs < 0 ||
+      txn.slotNo < 0 || txn.slotNo > kMaxSlotNo || hasForbidden(txn)) return false;
+  if (!txn.dispenseResult.empty() && txn.dispenseResult != "ok" &&
+      txn.dispenseResult != "failed" && txn.dispenseResult != "unknown") return false;
+  if (txn.slotNo == 0 && !txn.productId.empty()) return false;
+  if (txn.slotNo > 0 && txn.productId.empty()) return false;
   return true;
 }
 
@@ -77,13 +81,16 @@ bool decodePendingLine(const std::string& line, PendingTxn& out) {
   if (slot < std::numeric_limits<int32_t>::min() || slot > std::numeric_limits<int32_t>::max()) {
     return false;
   }
-  out.txnUuid = f[0];
-  out.uid = f[1];
-  out.price = price;
-  out.offlineTs = offlineTs;
-  out.slotNo = static_cast<int32_t>(slot);
-  out.productId = f[5];
-  out.dispenseResult = f[6];
+  PendingTxn decoded;
+  decoded.txnUuid = f[0];
+  decoded.uid = f[1];
+  decoded.price = price;
+  decoded.offlineTs = offlineTs;
+  decoded.slotNo = static_cast<int32_t>(slot);
+  decoded.productId = f[5];
+  decoded.dispenseResult = f[6];
+  if (!validPendingTxn(decoded)) return false;
+  out = decoded;
   return true;
 }
 
@@ -106,7 +113,8 @@ bool PendingQueue::ack(const std::string& txnUuid) {
 int64_t PendingQueue::spentLocal(const std::string& uid) const {
   int64_t total = 0;
   for (const auto& item : items_) {
-    if (item.uid == uid) total += item.price;
+    if (item.uid == uid && item.price > 0 &&
+        total <= std::numeric_limits<int64_t>::max() - item.price) total += item.price;
   }
   return total;
 }

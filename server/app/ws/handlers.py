@@ -15,7 +15,13 @@ from app.models import CardBindSession, Device, Member
 from app.security.device_token import verify_device_token
 from app.services.binding import BindingService
 from app.services.device_heartbeat import bind_hardware
-from app.ws.commands import send_bind_cancel, send_bind_done, send_bind_error, send_bind_start
+from app.ws.commands import (
+    send_bind_cancel,
+    send_bind_done,
+    send_bind_error,
+    send_bind_pin_required,
+    send_bind_start,
+)
 from app.ws.connection_manager import manager
 from app.ws.heartbeat import heartbeat
 from app.ws.protocol import EnvelopeEnvelope, HelloData
@@ -176,6 +182,8 @@ async def ws_device_endpoint(websocket: WebSocket) -> None:
                             str(error),
                         )
                     )
+                else:
+                    asyncio.create_task(send_bind_pin_required(device_pk, session_uuid))
             elif incoming.type == "bind.pin_submitted":
                 session_uuid = str(incoming.data.get("session_uuid", ""))
                 error = None

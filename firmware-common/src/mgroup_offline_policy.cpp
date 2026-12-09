@@ -10,7 +10,10 @@ OfflineDecision evaluateOfflinePay(const OfflineContext& ctx) {
   if (ctx.pinLocked) return OfflineDecision::PinLocked;
   if (!ctx.pinOk) return OfflineDecision::PinWrong;
   if (ctx.price > ctx.offlineTxnMax) return OfflineDecision::OverTxnMax;
-  if (ctx.spentLocal + ctx.price > ctx.allowance) return OfflineDecision::OverAllowance;
+  if (ctx.spentLocal < 0 || ctx.price > ctx.allowance ||
+      ctx.spentLocal > ctx.allowance - ctx.price) {
+    return OfflineDecision::OverAllowance;
+  }
   if (ctx.syncAgeSeconds > ctx.maxWindowSeconds) return OfflineDecision::WindowExpired;
   if (ctx.queueLength >= ctx.queueMax) return OfflineDecision::QueueFull;
   return OfflineDecision::Ok;

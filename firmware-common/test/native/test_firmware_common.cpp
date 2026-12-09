@@ -1,6 +1,7 @@
 // Host tests for firmware-common. Build and run with: make -C firmware-common/test/native
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -95,6 +96,11 @@ static void testOfflinePolicy() {
   c.allowance = 50000;
   CHECK(evaluateOfflinePay(c) == OfflineDecision::Ok);  // 20000 + 30000 equals the allowance
   c.spentLocal = 20001;
+  CHECK(evaluateOfflinePay(c) == OfflineDecision::OverAllowance);
+
+  c = goodContext();
+  c.spentLocal = std::numeric_limits<int64_t>::max();
+  c.price = 1;
   CHECK(evaluateOfflinePay(c) == OfflineDecision::OverAllowance);
 
   c = goodContext();

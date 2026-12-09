@@ -12,6 +12,7 @@ MessageType = Literal[
     "ack",
     "status",
     "bind.start",
+    "bind.pin_required",
     "bind.card_scanned",
     "bind.pin_submitted",
     "bind.error",

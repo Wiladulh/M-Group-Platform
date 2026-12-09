@@ -95,7 +95,10 @@ async def test_replace_card_via_websocket_e2e(tmp_path, monkeypatch):
         with TestClient(app) as client, client.websocket_connect("/ws/device") as ws:
             await _connect_and_start(ws, token, session_uuid, "REPLACE_CARD")
             _send_scan(ws, session_uuid, "11223344")
-            ws.send_json({"v": 1, "id": "scan-barrier", "type": "ping", "ts": 4, "data": {}})
+            pin_required = await _receive_json(ws)
+            assert pin_required["type"] == "bind.pin_required"
+            _ack(ws, pin_required, 4)
+            ws.send_json({"v": 1, "id": "scan-barrier", "type": "ping", "ts": 5, "data": {}})
             assert (await _receive_json(ws))["type"] == "pong"
             with factory() as session:
                 bind = session.scalar(
@@ -158,6 +161,9 @@ async def test_pin_only_via_websocket_e2e(tmp_path, monkeypatch):
         with TestClient(app) as client, client.websocket_connect("/ws/device") as ws:
             await _connect_and_start(ws, token, session_uuid, "PIN_ONLY")
             _send_scan(ws, session_uuid, "AABBCCDD")
+            pin_required = await _receive_json(ws)
+            assert pin_required["type"] == "bind.pin_required"
+            _ack(ws, pin_required, 5)
             _send_pin(ws, session_uuid, "8472")
             done = None
             for sequence in range(5, 9):

@@ -1,0 +1,84 @@
+name: Cashier Firmware CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - feature/cashier-operator-topup
+      - feature/cashier-websocket-binding
+      - main
+
+concurrency:
+  group: cashier-firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  cashier-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO dependencies
+        uses: Wiladulh/github-actions-library/actions/platformio@v1
+
+      - name: Install PlatformIO
+        run: python -m pip install platformio==6.2.0
+
+      - name: Run shared firmware native tests with sanitizers
+        env:
+          CXXFLAGS: -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+        run: make -C firmware-common/test/native test
+
+      - name: Run Cashier reference native tests with sanitizers
+        env:
+          CXXFLAGS: -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+        run: make -C firmware-cashier/test/native test
+
+      - name: Verify ESP32 build compiles shared source files directly
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fx '#include "../../../firmware-cashier/include/pins_cashier.h"' firmware/cashier/include/pins_cashier.h
+          grep -Fx '#include "../../../firmware-cashier/core/cashier_pay.cpp"' firmware/cashier/src/shared_cashier_pay.cpp
+          grep -Fx '#include "../../../firmware-common/src/mgroup_member_cache.cpp"' firmware/cashier/src/shared_mgroup_member_cache.cpp
+          grep -Fx '#include "../../../firmware-common/src/mgroup_offline_policy.cpp"' firmware/cashier/src/shared_mgroup_offline_policy.cpp
+          grep -Fx '#include "../../../firmware-common/src/mgroup_pending_queue.cpp"' firmware/cashier/src/shared_mgroup_pending_queue.cpp
+          grep -Fx '#include "../../../firmware-common/src/mgroup_pin_verifier.cpp"' firmware/cashier/src/shared_mgroup_pin_verifier.cpp
+          grep -Fx '#include "../../../firmware-common/src/mgroup_util.cpp"' firmware/cashier/src/shared_mgroup_util.cpp
+
+      - name: Validate 4MB OTA partition layout
+        run: |
+          python - <<'PY'
+          import csv
+          from pathlib import Path
+          rows = []
+          with Path('firmware/cashier/cashier_4mb_ota.csv').open(newline='') as stream:
+              for row in csv.reader(stream, skipinitialspace=True):
+                  if not row or row[0].lstrip().startswith('#'):
+                      continue
+                  name, kind, subtype, offset, size = [item.strip() for item in row[:5]]
+                  rows.append((name, int(offset, 0), int(size, 0)))
+          ordered = sorted(rows, key=lambda item: item[1])
+          assert ordered[0][1] >= 0x9000
+          for previous, current in zip(ordered, ordered[1:]):
+              assert previous[1] + previous[2] <= current[1], (previous, current)
+          assert all(offset + size <= 0x400000 for _, offset, size in ordered)
+          apps = [item for item in rows if item[0] in {'ota_0', 'ota_1'}]
+          assert len(apps) == 2 and all(size == 0x190000 for _, _, size in apps)
+          assert next(size for name, _, size in rows if name == 'spiffs') == 0xC0000
+          print('4MB partition layout valid: dual OTA 1.5625 MiB, LittleFS 768 KiB')
+          PY
+      - name: Install ESP32 platform packages
+        run: pio pkg install -d firmware/cashier
+
+      - name: Build Cashier ESP32 firmware
+        run: pio run -d firmware/cashier -e cashier

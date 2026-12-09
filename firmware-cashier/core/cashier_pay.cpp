@@ -6,7 +6,7 @@ namespace mgroup {
 
 CashierPay::CashierPay(ServerLink& link, Clock& clock, MemberCache& cache, PendingQueue& queue,
                        const OfflineSettings& settings, PinVerifier verifyPin,
-                       std::string deviceId, uint32_t bootCounter)
+                       std::string deviceId, uint32_t bootCounter, QueuePersist persistQueue)
     : link_(link),
       clock_(clock),
       cache_(cache),
@@ -14,7 +14,8 @@ CashierPay::CashierPay(ServerLink& link, Clock& clock, MemberCache& cache, Pendi
       settings_(settings),
       verifyPin_(std::move(verifyPin)),
       deviceId_(std::move(deviceId)),
-      bootCounter_(bootCounter) {}
+      bootCounter_(bootCounter),
+      persistQueue_(std::move(persistQueue)) {}
 
 PayResult CashierPay::pay(const PayInput& input) {
   PayResult result;
@@ -81,11 +82,24 @@ void CashierPay::refreshCacheBalance(const std::string& uid, int64_t balanceAfte
   const int64_t nowS = clock_.epochSeconds();
   if (nowS != 0) updated.snapshotTs = nowS;
   cache_.upsert(updated);
+  cache_.recordPinSuccess(uid);
 }
 
 PayResult CashierPay::offlinePath(const PayInput& input, bool serverSaysNotProcessed) {
   PayResult result;
   result.txnUuid = input.txnUuid;
+
+  if (!settings_.enabled) {
+    result.code = "OFFLINE_DISABLED";
+    if (serverSaysNotProcessed) {
+      result.outcome = PayResult::Outcome::OfflineRejected;
+      result.message = "Mode offline dinonaktifkan";
+    } else {
+      result.outcome = PayResult::Outcome::StatusUnknown;
+      result.message = "STATUS TIDAK PASTI, hubungi admin";
+    }
+    return result;
+  }
 
   const CacheEntry* entry = cache_.find(input.uid);
   OfflineContext ctx;
@@ -120,10 +134,15 @@ PayResult CashierPay::offlinePath(const PayInput& input, bool serverSaysNotProce
     txn.price = input.amount;
     txn.offlineTs = input.ts;
     txn.slotNo = 0;
-    txn.dispenseResult = "ok";
+    txn.dispenseResult.clear();
     if (!queue_.enqueue(txn)) {
       result.outcome = PayResult::Outcome::StatusUnknown;
       result.message = "STATUS TIDAK PASTI, hubungi admin";
+      return result;
+    }
+    if (!persistQueue_ || !persistQueue_(queue_)) {
+      result.outcome = PayResult::Outcome::StatusUnknown;
+      result.message = "PENYIMPANAN GAGAL, transaksi belum dikonfirmasi";
       return result;
     }
     result.outcome = PayResult::Outcome::OfflineCompleted;

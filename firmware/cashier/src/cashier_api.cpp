@@ -293,8 +293,8 @@ bool CashierApi::refreshMemberCache(mgroup::MemberCache& cache) {
         !value["name"].is<const char*>() ||
         !value["balance_snapshot"].is<int64_t>() ||
         !value["offline_allowance"].is<int64_t>() ||
-        !value["pin_verifier"].is<const char*>() ||
-        !value["pin_salt"].is<const char*>() ||
+        !(value["pin_verifier"].is<const char*>() || value["pin_verifier"].isNull()) ||
+        !(value["pin_salt"].is<const char*>() || value["pin_salt"].isNull()) ||
         !value["local_fail_count"].is<uint32_t>() ||
         !value["entry_version"].is<uint64_t>() ||
         !value["snapshot_ts"].is<const char*>() ||
@@ -307,8 +307,10 @@ bool CashierApi::refreshMemberCache(mgroup::MemberCache& cache) {
     entry.uid = value["uid"].as<std::string>();
     entry.memberCode = value["member_code"].as<std::string>();
     entry.name = value["name"].as<std::string>();
-    entry.pinVerifier = value["pin_verifier"].as<std::string>();
-    entry.pinSalt = value["pin_salt"].as<std::string>();
+    entry.pinVerifier = value["pin_verifier"].is<const char*>()
+                            ? value["pin_verifier"].as<std::string>() : "";
+    entry.pinSalt = value["pin_salt"].is<const char*>()
+                        ? value["pin_salt"].as<std::string>() : "";
     entry.balanceSnapshot = value["balance_snapshot"].as<int64_t>();
     entry.offlineAllowance = value["offline_allowance"].as<int64_t>();
     entry.localFailCount = value["local_fail_count"].as<uint32_t>();

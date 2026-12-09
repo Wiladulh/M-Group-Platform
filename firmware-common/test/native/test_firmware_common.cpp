@@ -258,19 +258,27 @@ static void testPendingQueueValidation() {
   CHECK(!q.enqueue(emptyUid));
   CHECK(q.size() == 0);
 
-  // Numeric overflow is rejected without undefined behaviour.
+  // Numeric parsing accepts the complete int64 range and rejects overflow.
+  int64_t parsed = 0;
+  CHECK(!parseInt64("9223372036854775808", parsed));
+  CHECK(!parseInt64("-9223372036854775809", parsed));
+  CHECK(parseInt64("9223372036854775807", parsed));
+  CHECK(parsed == 9223372036854775807LL);
+  CHECK(parseInt64("-9223372036854775808", parsed));
+  CHECK(parsed == -9223372036854775807LL - 1);
+
+  // Queue decoding additionally enforces financial transaction semantics.
   PendingTxn decoded;
-  CHECK(!decodePendingLine(lineWithPayload("tx|UID1|9223372036854775808|1|0|PRD|ok"), decoded));
-  CHECK(!decodePendingLine(lineWithPayload("tx|UID1|-9223372036854775809|1|0|PRD|ok"), decoded));
-  CHECK(!decodePendingLine(lineWithPayload("tx|UID1|100|99999999999999999999|0|PRD|ok"), decoded));
+  CHECK(!decodePendingLine(lineWithPayload("tx|UID1|9223372036854775808|1|0||ok"), decoded));
+  CHECK(!decodePendingLine(lineWithPayload("tx|UID1|-9223372036854775809|1|0||ok"), decoded));
+  CHECK(!decodePendingLine(lineWithPayload("tx|UID1|100|99999999999999999999|0||ok"), decoded));
   CHECK(!decodePendingLine(lineWithPayload("tx|UID1|100|1|99999999999|PRD|ok"), decoded));
-  CHECK(decodePendingLine(lineWithPayload("tx|UID1|9223372036854775807|1|0|PRD|ok"), decoded));
+  CHECK(decodePendingLine(lineWithPayload("tx|UID1|9223372036854775807|1|0||ok"), decoded));
   CHECK(decoded.price == 9223372036854775807LL);
-  CHECK(decodePendingLine(lineWithPayload("tx|UID1|-9223372036854775808|1|0|PRD|ok"), decoded));
-  CHECK(decoded.price == -9223372036854775807LL - 1);
+  CHECK(!decodePendingLine(lineWithPayload("tx|UID1|-9223372036854775808|1|0||ok"), decoded));
 
   PendingQueue overflow(10);
-  CHECK(overflow.load({lineWithPayload("tx|UID1|9223372036854775808|1|0|PRD|ok")}) == 1);
+  CHECK(overflow.load({lineWithPayload("tx|UID1|9223372036854775808|1|0||ok")}) == 1);
   CHECK(overflow.size() == 0);
 
   // Valid queues still round-trip unchanged.

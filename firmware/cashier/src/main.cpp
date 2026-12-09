@@ -84,6 +84,7 @@ String operatorNoBuffer;
 String operatorPinBuffer;
 String topupTxnUuid;
 bool pendingTopupUnresolved = false;
+bool pendingTopupWarningShown = false;
 uint32_t lastTopupResolveMs = 0;
 String bindPinBuffer;
 uint32_t bindTimeoutMs = 90000;
@@ -152,7 +153,7 @@ bool validPin(const String& pin) {
 
 void beginTopup() {
   if (pendingTopupUnresolved || preferences.getString("pending_topup_uuid", "").length() > 0) {
-    show("TOP-UP MASIH DIPROSES", "Periksa koneksi server");
+    show("TOP-UP BELUM PASTI", "Jangan ulangi; cek admin");
     delay(1500);
     showHome();
     return;
@@ -197,6 +198,12 @@ void submitTopup() {
   topupTxnUuid = preferences.getString("pending_topup_uuid", "");
   if (topupTxnUuid.length() == 0) {
     topupTxnUuid = newTransactionUuid();
+    if (topupTxnUuid.length() == 0 || topupTxnUuid.length() > 36) {
+      show("ID TRANSAKSI INVALID", "Periksa ID perangkat");
+      screen = Screen::Result;
+      screenStarted = millis();
+      return;
+    }
     if (preferences.putString("pending_topup_uuid", topupTxnUuid) == 0 ||
         preferences.putUInt("pending_topup_started",
                             static_cast<uint32_t>(deviceClock.epochSeconds())) == 0) {
@@ -207,6 +214,11 @@ void submitTopup() {
       screenStarted = millis();
       return;
     }
+  } else if (topupTxnUuid.length() > 36) {
+    show("TOP-UP TERTUNDA", "Hubungi admin");
+    screen = Screen::Result;
+    screenStarted = millis();
+    return;
   }
   show("Memproses top-up", "Jangan matikan alat");
   const bool ok = api.topup(currentUid, pinBuffer, amountBuffer.toInt(),
@@ -221,6 +233,7 @@ void submitTopup() {
     preferences.remove("pending_topup_uuid");
     preferences.remove("pending_topup_started");
     pendingTopupUnresolved = false;
+    pendingTopupWarningShown = false;
     show("TOP-UP BERHASIL", "Saldo Rp " + String(balanceAfter));
   } else {
     const bool definitive =
@@ -233,6 +246,7 @@ void submitTopup() {
       preferences.remove("pending_topup_uuid");
       preferences.remove("pending_topup_started");
       pendingTopupUnresolved = false;
+      pendingTopupWarningShown = false;
     } else {
       pendingTopupUnresolved = true;
     }
@@ -270,8 +284,16 @@ void submitPayment() {
     return;
   }
 
+  const String txnUuid = newTransactionUuid();
+  if (txnUuid.length() == 0 || txnUuid.length() > 36) {
+    show("ID TRANSAKSI INVALID", "Periksa ID perangkat");
+    screen = Screen::Result;
+    screenStarted = millis();
+    return;
+  }
+
   mgroup::PayInput input;
-  input.txnUuid = newTransactionUuid().c_str();
+  input.txnUuid = txnUuid.c_str();
   input.uid = currentUid.c_str();
   input.pin = pinBuffer.c_str();
   input.amount = amountBuffer.toInt();
@@ -377,15 +399,20 @@ void resolvePendingTopup() {
   if (reply.kind == mgroup::ServerReply::Kind::NotFound) {
     const uint32_t started = preferences.getUInt("pending_topup_started", 0);
     const int64_t now = deviceClock.epochSeconds();
-    if (started > 0 && now > started && now - started >= 30) {
-      preferences.remove("pending_topup_uuid");
-      preferences.remove("pending_topup_started");
-      pendingTopupUnresolved = false;
+    if (started > 0 && now > started && now - started >= 30 &&
+        !pendingTopupWarningShown) {
+      // NotFound is not proof that the original POST cannot still be processed.
+      // Keep the UUID locked so an operator cannot accidentally create a second credit.
+      show("TOP-UP BELUM PASTI", "Jangan ulangi; cek admin");
+      screen = Screen::Result;
+      screenStarted = millis();
+      pendingTopupWarningShown = true;
     }
   } else if (reply.kind == mgroup::ServerReply::Kind::Ok && reply.status == "COMPLETED") {
     preferences.remove("pending_topup_uuid");
     preferences.remove("pending_topup_started");
     pendingTopupUnresolved = false;
+    pendingTopupWarningShown = false;
     show("TOP-UP TERCATAT", "Saldo Rp " + String(reply.balanceAfter));
     screen = Screen::Result;
     screenStarted = millis();

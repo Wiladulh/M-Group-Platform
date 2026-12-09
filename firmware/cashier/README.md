@@ -59,6 +59,8 @@ CI menjalankan kedua native test sebelum build ESP32. Dependency PlatformIO dipu
 - Cache member terenkripsi menggunakan AES-256-GCM melalui PSA Crypto; PBKDF2 memakai implementasi bersama yang diuji host. Kunci AES saat ini disimpan di Preferences/NVS; tanpa ESP32 Flash Encryption/NVS Encryption, dump fisik seluruh flash tetap dapat mengungkap kunci dan cache. Enkripsi file ini bukan perlindungan terhadap ekstraksi fisik penuh.
 - Antrean offline disimpan persisten dengan dua snapshot dan CRC. Sync batch maksimum 50 item; hasil `ACCEPTED`, `DUPLICATE`, dan `REJECTED` ditangani sesuai kontrak server.
 - Pembayaran offline tetap dinonaktifkan sampai rekonsiliasi `pin_fail_events` tervalidasi end-to-end. Jangan mengaktifkannya hanya karena cache dan queue sudah tersedia.
+- Top-up dengan status jaringan tidak pasti mempertahankan `pending_topup_uuid`. Respons status `NotFound` tidak menghapus pengunci karena POST awal mungkin masih diproses. Operator tidak boleh mengulangi top-up; admin harus memeriksa transaksi di server dan memastikan statusnya sebelum melakukan pemulihan perangkat.
+- Pembayaran dan top-up menolak UUID transaksi kosong atau lebih dari 36 karakter sebelum mengirim request. Build ESP32 pada commit audit telah lulus, sehingga dugaan ambiguitas `String(int64_t)` tidak memerlukan perubahan kode.
 - Build CI bukan pengganti pengujian fisik keypad, RC522, OLED, Wi-Fi, TLS, dan pemulihan listrik mati.
 
 GPIO berada hanya di `firmware-cashier/include/pins_cashier.h`. GPIO0 dan GPIO4 sensitif terhadap kondisi boot; jangan menekan keypad saat reset.

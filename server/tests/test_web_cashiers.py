@@ -9,7 +9,7 @@ from app import db as app_db
 from app.config import get_settings
 from app.db import get_session
 from app.main import app
-from app.models import AdminUser, Base, Device, Operator, OperatorDevice
+from app.models import AdminUser, Base, Device, Operator, OperatorDevice, TopupReset
 from app.security.device_token import verify_device_token
 from app.security.operator_pin import verify_operator_pin
 from app.services.admin_auth import create_admin_session
@@ -335,3 +335,81 @@ def test_deactivate_operator_marks_inactive(admin_client):
         assert db.get(Operator, op_id).is_active is False
     page = client.get("/admin/cashiers/operators").text
     assert "Inactive" in page
+
+
+def _device_pk(factory, device_id="CSH-001") -> int:
+    with factory() as db:
+        return db.scalar(select(Device.id).where(Device.device_id == device_id))
+
+
+def test_topup_reset_form_and_pending_list_on_detail_page(admin_client):
+    client, factory = admin_client
+    _create_cashier(client)
+    pk = _device_pk(factory)
+    with factory.begin() as db:
+        db.add(
+            TopupReset(
+                txn_uuid="topup-ui-0001",
+                device_id=pk,
+                status="PENDING_DELIVERY",
+                created_by="cashier-admin",
+            )
+        )
+
+    page = client.get(f"/admin/cashiers/{pk}")
+
+    assert page.status_code == 200
+    assert f'action="/admin/cashiers/{pk}/topup-reset"' in page.text
+    assert "topup-ui-0001" in page.text
+
+
+def test_topup_reset_post_creates_tombstone_and_reports_offline(admin_client):
+    client, factory = admin_client
+    _create_cashier(client)
+    pk = _device_pk(factory)
+
+    response = client.post(
+        f"/admin/cashiers/{pk}/topup-reset",
+        data={"txn_uuid": "topup-ui-0002", "csrf_token": _csrf(client)},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert "flash=" in response.headers["location"]
+    with factory() as db:
+        row = db.scalar(select(TopupReset).where(TopupReset.txn_uuid == "topup-ui-0002"))
+        assert row is not None
+        assert row.status == "PENDING_DELIVERY"
+
+
+def test_topup_reset_post_rejects_empty_uuid(admin_client):
+    client, factory = admin_client
+    _create_cashier(client)
+    pk = _device_pk(factory)
+
+    response = client.post(
+        f"/admin/cashiers/{pk}/topup-reset",
+        data={"txn_uuid": "  ", "csrf_token": _csrf(client)},
+        follow_redirects=False,
+    )
+
+    assert response.status_code == 303
+    assert "error=" in response.headers["location"]
+    with factory() as db:
+        assert db.scalar(select(TopupReset.id)) is None
+
+
+def test_topup_reset_post_without_csrf_creates_nothing(admin_client):
+    client, factory = admin_client
+    _create_cashier(client)
+    pk = _device_pk(factory)
+
+    response = client.post(
+        f"/admin/cashiers/{pk}/topup-reset",
+        data={"txn_uuid": "topup-ui-0003"},
+        follow_redirects=False,
+    )
+
+    assert response.status_code in (400, 403)
+    with factory() as db:
+        assert db.scalar(select(TopupReset.id)) is None

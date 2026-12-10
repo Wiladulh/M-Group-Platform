@@ -388,6 +388,7 @@ def cashier_detail(
     ).all()
     topups = topup_history(db, device.id)
     activity = operator_activity(db, device.id)
+    pending_resets = topup_reset_svc.pending_for_device(db, device.id)
     return templates.TemplateResponse(
         request,
         "admin/cashiers/detail.html",
@@ -397,6 +398,7 @@ def cashier_detail(
             "device": device,
             "online": _online(device),
             "operators": _bound_names(db, device.id),
+            "pending_resets": pending_resets,
             "events": events,
             "topups": topups,
             "activity": activity,

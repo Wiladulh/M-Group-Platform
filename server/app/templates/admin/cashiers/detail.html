@@ -56,6 +56,25 @@
   </section>
 </div>
 
+<section class="mt-6 rounded-xl border border-amber-200 bg-white p-6 text-sm">
+  <h2 class="mb-2 font-semibold">Reset top-up terkunci</h2>
+  <p class="mb-3 text-slate-600">Dipakai jika layar Cashier menampilkan "TOP-UP BELUM PASTI". Periksa dulu UUID itu di <a href="/admin/topups" class="underline">Top Up</a> dan <a href="/admin/transactions" class="underline">Transaksi</a>. Jika transaksi tidak ada, masukkan UUID dari layar Cashier. Cashier membuka kunci setelah terhubung dan mengonfirmasi. Reset tidak bisa dibatalkan.</p>
+  {% if pending_resets %}
+  <p class="mb-3 text-amber-800">Menunggu konfirmasi perangkat: {% for r in pending_resets %}<span class="font-mono">{{ r.txn_uuid }}</span>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+  {% endif %}
+  {% if device.status == "ACTIVE" %}
+  <form method="post" action="/admin/cashiers/{{ device.id }}/topup-reset" class="flex flex-wrap items-end gap-2" onsubmit="return confirm('Pastikan UUID ini TIDAK ada di daftar Top Up. Reset tidak bisa dibatalkan. Lanjutkan?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="min-w-[16rem] flex-1">UUID dari layar Cashier
+      <input name="txn_uuid" required maxlength="36" pattern="[A-Za-z0-9\-]{1,36}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1 font-mono">
+    </label>
+    <button class="rounded-lg border border-amber-400 px-3 py-1.5 text-amber-800">Buka kunci top-up</button>
+  </form>
+  {% else %}
+  <p class="text-slate-600">Perangkat ini sudah dicabut.</p>
+  {% endif %}
+</section>
+
 <section class="mt-6 rounded-xl border border-slate-200 bg-white p-6 text-sm">
   <h2 class="mb-3 font-semibold">Riwayat komunikasi (50 terakhir)</h2>
   {% if events %}

@@ -148,7 +148,7 @@ Aturan server:
 
 Setelah reset tercatat, server mengirim `topup.reset` ke Cashier (lihat WS_PROTOCOL.md). Status tetap `PENDING_DELIVERY` sampai Cashier mengirim ack. Kalau Cashier offline, reset dikirim ulang setiap Cashier terhubung. Respons: redirect ke halaman detail Cashier dengan pesan status.
 
-Catatan: tombol di WebUI untuk ini belum tersedia. Saat ini reset hanya bisa dikirim lewat form atau HTTP client yang sudah login sebagai admin.
+Tombol dan form reset ada di halaman detail Cashier (`/admin/cashiers/{id}`), bagian "Reset top-up terkunci". Form itu memanggil endpoint di atas.
 
 
 ## Device WebSocket

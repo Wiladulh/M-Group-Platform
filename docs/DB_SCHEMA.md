@@ -57,6 +57,9 @@ Allowance offline per member/perangkat. Kolom: id, member_id FK members.id, devi
 ### topup_requests
 Permintaan top-up WebUI/Cashier yang ditautkan 1:1 ke ledger TOPUP. Kolom: id, request_uuid VARCHAR(36), member_id FK members.id, amount INTEGER, status VARCHAR(16), source VARCHAR(16), device_id FK devices.id nullable, processed_by_type VARCHAR(16), processed_by_id VARCHAR(64), txn_id FK transactions.id, reversal_txn_id FK transactions.id nullable, reverse_reason TEXT nullable, note TEXT nullable, timestamps. Constraint: request_uuid UNIQUE; txn_id UNIQUE; amount > 0; status COMPLETED|REVERSED; source WEBUI|CASHIER; processed_by_type ADMIN|OPERATOR. Index: ix_topup_requests_member_created_at.
 
+### topup_resets
+Tombstone untuk UUID top-up yang direset admin (N-01). Kolom: id, txn_uuid VARCHAR(36), device_id FK devices.id, status VARCHAR(24) PENDING_DELIVERY|ACKED, created_by VARCHAR(64), acked_at nullable, timestamps. Constraint: txn_uuid UNIQUE; status PENDING_DELIVERY|ACKED. Baris tidak pernah dihapus, karena dibutuhkan untuk menolak POST lama. Migrasi 0011.
+
 ### shortfall_records
 Catatan kerugian offline saat sync. Kolom: id, txn_uuid FK transactions.txn_uuid, device_id FK devices.id, member_id FK members.id, amount INTEGER, occurred_at DATETIME, reason VARCHAR(120), status VARCHAR(16), resolved_by FK admin_users.id nullable, resolution_note TEXT nullable, timestamps. Constraint: txn_uuid UNIQUE; amount > 0; status OPEN|RESOLVED.
 

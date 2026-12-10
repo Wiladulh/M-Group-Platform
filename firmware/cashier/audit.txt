@@ -1,5 +1,5 @@
 ==========================================================================
-AUDIT FIRMWARE CASHIER (firmware/cashier) - VERSI 4
+AUDIT FIRMWARE CASHIER (firmware/cashier) - VERSI 5
 ==========================================================================
 
 Tanggal audit    : 2026-12-09
@@ -15,7 +15,10 @@ Riwayat perbaikan:
   - PR #74 : N-01 tahap 1 (layar menampilkan UUID)
   - PR #75 : N-01 tahap 2 bagian 1 (tombstone di server)
   - PR #76 : N-01 tahap 2 bagian 2 (kirim, ack, kirim ulang, firmware)
-  - Dokumen ini (v4) : status N-01 diperbarui
+  - PR #77 : dokumen v4, status N-01 diperbarui
+  - PR #78 : dokumentasi API, WS, skema, progres
+  - PR #79 : form reset di halaman detail Cashier
+  - Dokumen ini (v5) : temuan N-02 dan daftar uji diperbaiki
 
 Isi dokumen ini hanya yang masih perlu tindakan.
 
@@ -38,13 +41,14 @@ Isi dokumen ini hanya yang masih perlu tindakan.
   F-05   Top-up ganda saat NotFound                   SELESAI, tetapi
                                                       menimbulkan N-01
   F-06   Penyimpanan dan kapasitas antrean            TERVERIFIKASI. Tinggal
-                                                      uji fisik (U-01..U-05)
+                                                      uji fisik (U-01, U-03..U-05)
 
 Temuan baru dari hasil perbaikan F-05:
-  N-01   Top-up bisa terkunci permanen                SELESAI, uji fisik menunggu (U-02)
+  N-01   Top-up bisa terkunci permanen                SELESAI di kode, uji fisik menunggu (U-02)
            - tahap 1 (layar tampilkan UUID)           SELESAI (PR #74)
-           - tahap 2 (reset dari portal + tombstone)  SELESAI (PR #75, #76)
-           - tinggal uji fisik U-02 (lihat bagian 2)
+           - tahap 2 (reset dari portal + tombstone)  SELESAI (PR #75, #76, #79)
+  N-02   Reset tercatat ACKED walau UUID tidak cocok TERBUKA (prioritas 1)
+           - lihat bagian 2, perbaikan dijadwalkan
 
 
 --------------------------------------------------------------------------
@@ -280,6 +284,52 @@ DAMPAK
 
 
 ==========================================================================
+N-02  RESET TERCATAT ACKED WALAU UUID TIDAK COCOK (prioritas 1)
+==========================================================================
+
+Tingkat   : TINGGI (portal menampilkan kunci terbuka padahal perangkat masih terkunci)
+Lokasi    : src/cashier_websocket.cpp, requiresAck() dan sendAck()
+            src/main.cpp, cabang "topup.reset" di handleWebSocketMessage()
+            server/app/ws/handlers.py, cabang ack untuk topup-reset:
+            server/app/services/topup_reset.py, mark_acked()
+
+MASALAH
+  Firmware mengirim ack untuk topup.reset walaupun txn_uuid tidak cocok
+  dengan UUID yang tertahan (disengaja, supaya server tahu pesan diterima).
+  Server menandai reset sebagai ACKED untuk setiap ack dengan prefix
+  "topup-reset:". Ack tidak membawa informasi apakah kunci benar-benar
+  terbuka.
+
+ALASAN
+  a) Admin bisa salah mengetik UUID di form reset. Server hanya memeriksa
+     bahwa UUID itu belum ada di ledger, bukan bahwa UUID itu yang
+     tertahan di perangkat. Server tidak tahu UUID yang tertahan.
+  b) Tombstone untuk UUID yang salah tetap dibuat. Itu tidak merusak
+     ledger, tetapi perangkat tidak terbuka.
+  c) Ack selalu dikirim, sehingga status menjadi ACKED.
+  d) Akibatnya portal menampilkan status konfirmasi, padahal layar
+     Cashier masih "TOP-UP BELUM PASTI". Admin bisa berhenti mencari.
+
+DAMPAK
+  Operator tetap tidak bisa top-up. Admin mengira masalahnya sudah selesai
+  dan tidak mengulang dengan UUID yang benar.
+
+PERBAIKAN (dijadwalkan, belum dikerjakan)
+  1. Firmware: sendAck() untuk topup.reset menyertakan data.unlocked
+     (true jika kunci benar-benar dibuka, false jika tidak).
+  2. Server: mark_acked() hanya dipanggil jika unlocked == true.
+     Jika false, status tetap PENDING_DELIVERY dan admin diberi pesan
+     "UUID tidak cocok dengan kunci perangkat, cek lagi UUID di layar".
+  3. Tes: ack dengan unlocked false tidak mengubah status; ack dengan
+     unlocked true mengubah status.
+
+CARA CEK
+  Reset dengan UUID yang salah: status tetap menunggu, layar Cashier
+  tetap terkunci. Reset dengan UUID yang benar: status ACKED, layar
+  Cashier terbuka.
+
+
+==========================================================================
 R-01  BATAS PANJANG device_id (rekomendasi, belum dikerjakan)
 ==========================================================================
 
@@ -321,7 +371,7 @@ Kode belum bisa dianggap teruji sepenuhnya tanpa uji di perangkat.
         Cabut daya saat antrean sedang ditulis. Nyalakan lagi dan cek:
         antrean utuh, tidak ada transaksi ganda, tidak ada data rusak.
 
-  U-02  Top-up tertunda (N-01).
+  U-02  Top-up tertunda (N-01). Juga cek kasus UUID salah (N-02).
         Lihat uji T1 sampai T8 di N-01 tahap 2, dan cara cek di tahap 1.
         Ini harus lulus sebelum perangkat dipakai di lapangan.
 
@@ -360,10 +410,11 @@ Kode belum bisa dianggap teruji sepenuhnya tanpa uji di perangkat.
   1. N-01 tahap 1 (layar menampilkan UUID). Kecil dan aman.
   2. N-01 tahap 2 server: tombstone (S1 sampai S3). Ini inti keamanan.
   3. N-01 tahap 2 server: kirim, ack, kirim ulang (S4 sampai S7).
-  4. N-01 tahap 2 firmware (F2-1 sampai F2-3).
-  5. U-01 sampai U-05 di perangkat sungguhan.
-  6. R-01 (batas device_id 12 karakter di portal).
-  7. K-01 hanya setelah syarat terpenuhi.
+  4. N-01 tahap 2 firmware (F2-1 sampai F2-3). SELESAI.
+  5. N-02 (ack unlocked, dijadwalkan). Kerjakan sebelum uji lapangan.
+  6. U-01 sampai U-05 di perangkat sungguhan.
+  7. R-01 (batas device_id 12 karakter di portal).
+  8. K-01 hanya setelah syarat terpenuhi.
 
 
 --------------------------------------------------------------------------
@@ -386,6 +437,8 @@ Kode belum bisa dianggap teruji sepenuhnya tanpa uji di perangkat.
     ada di submitPayment(). setup() ada di baris 739.
   - Skrip F-05 di versi 1 (ubah 30 detik menjadi 10 menit) sudah tidak
     dipakai. Perilaku sekarang: kunci tidak dilepas otomatis. Lihat N-01.
+  - Versi 4 menulis "tinggal uji U-02". Itu tidak lengkap: U-01, U-03,
+    U-04, dan U-05 juga belum diuji, dan N-02 masih terbuka.
   - Versi 2 dan 3 mengganti rancangan tahap 2 yang lama. Rancangan lama
     tidak punya tombstone dan tidak punya ack, jadi tidak aman terhadap
     POST yang tertunda. Jangan dikerjakan sesuai versi 2.

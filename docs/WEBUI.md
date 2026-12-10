@@ -14,7 +14,7 @@ Hanya ada satu akun admin. Tidak ada peran, staf, atau akun operator. Operator h
 | Member | `/admin/members` | Daftar, detail, edit, pasang atau ganti kartu, suspend, saldo, lihat NIK |
 | Top Up | `/admin/topups` | Daftar, detail, top-up baru, reversal |
 | Transactions | `/admin/transactions` | Ledger dengan filter, detail, ekspor CSV dan XLSX |
-| Cashier | `/admin/cashiers` | Daftar perangkat, detail (riwayat komunikasi, top-up), operator |
+| Cashier | `/admin/cashiers` | Daftar perangkat, detail (riwayat komunikasi, top-up, reset top-up terkunci), operator |
 | Vending | `/admin/vendings` | Daftar mesin, detail, produk, slot, stok, gambar produk |
 | Reports | `/admin/reports` | Laporan dengan filter periode, ekspor, shortfall, uptime |
 | Settings | `/admin/settings` | Profil dan password, sesi, informasi sistem, parameter, audit log |

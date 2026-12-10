@@ -40,6 +40,7 @@ sequenceDiagram
 | Server → Device | card.status_changed | uid, status |
 | Server → Device | config.changed | keys |
 | Server → Device | force_disconnect | reason |
+| Server → Device | topup.reset | txn_uuid (lihat bagian Reset top-up) |
 
 Heartbeat: devices should ping every 10 seconds; pong timeout is 25 seconds. No inbound message for 30 seconds closes the socket.
 
@@ -56,6 +57,15 @@ Heartbeat: devices should ping every 10 seconds; pong timeout is 25 seconds. No 
 
 P10 implements handshake, ping/pong, status, and committed cache/card event broadcast. Binding handlers are intentionally deferred to P11.
 
+
+## Reset top-up terkunci (N-01)
+
+Server → Device `topup.reset` dengan `data.txn_uuid`. Id envelope selalu `topup-reset:<txn_uuid>`.
+
+- Device mengirim `ack` dengan `data.id` sama dengan id envelope. Server lalu mengubah status reset menjadi `ACKED`.
+- Device membuka kunci top-up hanya jika `txn_uuid` sama dengan UUID yang tertahan. Ack tetap dikirim walaupun UUID tidak cocok.
+- Server mengirim ulang semua reset berstatus `PENDING_DELIVERY` setiap kali device terhubung (setelah `hello_ok`).
+- Batas tunggu ack sama dengan bind (5 detik). Timeout hanya dicatat log. Status tetap `PENDING_DELIVERY` sampai ack diterima.
 
 ## Remote card binding (P11)
 

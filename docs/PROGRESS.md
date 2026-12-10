@@ -388,3 +388,11 @@ Spec dan dokumen:
 - Sensor foto Vending: satu unit untuk semua slot, opsional per perangkat (`has_drop_sensor`). Tidak terdeteksi dalam 3 detik = `failed` dan refund otomatis. Risiko diterima owner. Pin GPIO belum ditentukan. Trial and error, dapat dievaluasi ulang.
 - Reboot saat `PENDING_DISPENSE`: refund otomatis 2 menit tetap berjalan.
 - A-01: `/api/v1/payments` hanya untuk perangkat cashier (403 untuk vending). Spec v1.6 PR #67, perbaikan server di PR berikutnya.
+
+## N-01 — Top-up terkunci (audit cashier)
+
+- Tahap 1 (PR #74): layar kunci top-up menampilkan `txn_uuid` yang tertahan.
+- Tahap 2 server (PR #75): tabel `topup_resets` (migrasi 0011). Reset ditolak jika UUID sudah di ledger. POST dengan UUID yang direset ditolak `TOPUP_UUID_VOIDED` tanpa kredit.
+- Tahap 2 kirim dan ack (PR #76): `topup.reset` dikirim ke Cashier, ack mengubah status menjadi `ACKED`, reset dikirim ulang saat terhubung. Firmware membuka kunci hanya jika UUID cocok.
+- Belum: tombol reset di WebUI (`admin/cashiers/detail.html`). Saat ini reset hanya lewat endpoint `POST /admin/cashiers/{id}/topup-reset`.
+- Belum: uji fisik U-02 di perangkat (lihat `firmware/cashier/audit.txt`).

@@ -109,6 +109,7 @@ Semua error memakai bentuk
 | 401 | DEVICE_REVOKED | Unauthorized device |
 | 404 | VALIDATION_ERROR | Transaksi tidak ditemukan |
 | 409 | DUPLICATE_TXN | Transaksi duplikat |
+| 409 | TOPUP_UUID_VOIDED | UUID top-up ini sudah dibatalkan admin. Tidak ada saldo yang bertambah. Jangan diulang dengan UUID yang sama. |
 | 422 | INSUFFICIENT_BALANCE | Saldo tidak cukup |
 | 422 | INVALID_PIN | PIN salah. Sisa percobaan: {attempts_left} |
 | 422 | CARD_LOCKED | Kartu terkunci. Hubungi admin |
@@ -125,6 +126,29 @@ Autentikasi memakai pesan generik `DEVICE_REVOKED`. Endpoint P5
 Cashier-only member top-up. Memerlukan device bearer auth dan header `X-Device-Id`.
 Request berisi `txn_uuid`, UID kartu uppercase HEX, nominal integer Rupiah, nomor dan PIN operator 6 digit, PIN member 4 digit, serta `ts` Unix seconds.
 Nominal harus bilangan bulat positif dan kelipatan Rp1.000. Tidak ada batas minimum atau maksimum. Operator wajib aktif, tidak terkunci, dan terikat ke Cashier tersebut. UUID identik mengembalikan hasil awal; payload berbeda menghasilkan 409.
+
+Jika admin sudah mereset UUID tersebut (lihat "Reset top-up terkunci"), POST dengan UUID itu ditolak dengan `409 TOPUP_UUID_VOIDED` dan saldo tidak berubah. Penolakan ini berlaku juga untuk POST yang terlambat sampai setelah reset.
+
+## Reset top-up terkunci (admin)
+
+Dipakai saat Cashier menampilkan "TOP-UP BELUM PASTI" dan admin sudah memeriksa ledger bahwa transaksi dengan UUID itu tidak ada.
+
+`POST /admin/cashiers/{device_pk}/topup-reset` (form, admin login dan CSRF):
+
+| Field | Keterangan |
+|---|---|
+| txn_uuid | UUID yang tertahan di layar Cashier, 1 sampai 36 karakter |
+| csrf_token | token CSRF admin |
+
+Aturan server:
+- UUID yang sudah ada di tabel transaksi atau top-up ditolak (409). Transaksi sudah tercatat, tidak boleh direset.
+- Reset untuk UUID dan perangkat yang sama bersifat idempoten.
+- UUID yang sudah direset untuk perangkat lain ditolak (409).
+- Setiap reset dicatat di audit log (`TOPUP_RESET_REQUESTED`).
+
+Setelah reset tercatat, server mengirim `topup.reset` ke Cashier (lihat WS_PROTOCOL.md). Status tetap `PENDING_DELIVERY` sampai Cashier mengirim ack. Kalau Cashier offline, reset dikirim ulang setiap Cashier terhubung. Respons: redirect ke halaman detail Cashier dengan pesan status.
+
+Catatan: tombol di WebUI untuk ini belum tersedia. Saat ini reset hanya bisa dikirim lewat form atau HTTP client yang sudah login sebagai admin.
 
 
 ## Device WebSocket

@@ -1,5 +1,5 @@
 ==========================================================================
-AUDIT FIRMWARE CASHIER (firmware/cashier) - VERSI 3
+AUDIT FIRMWARE CASHIER (firmware/cashier) - VERSI 4
 ==========================================================================
 
 Tanggal audit    : 2026-12-09
@@ -12,6 +12,10 @@ Riwayat perbaikan:
   - PR #72 : dokumen versi 2 (hanya temuan yang masih terbuka)
   - PR #73 : dokumen versi 3 (rancangan N-01 tahap 2 dengan tombstone
              di server, ack, dan pengiriman ulang)
+  - PR #74 : N-01 tahap 1 (layar menampilkan UUID)
+  - PR #75 : N-01 tahap 2 bagian 1 (tombstone di server)
+  - PR #76 : N-01 tahap 2 bagian 2 (kirim, ack, kirim ulang, firmware)
+  - Dokumen ini (v4) : status N-01 diperbarui
 
 Isi dokumen ini hanya yang masih perlu tindakan.
 
@@ -37,9 +41,10 @@ Isi dokumen ini hanya yang masih perlu tindakan.
                                                       uji fisik (U-01..U-05)
 
 Temuan baru dari hasil perbaikan F-05:
-  N-01   Top-up bisa terkunci permanen                TERBUKA (prioritas 1)
-           - tahap 1 (layar tampilkan UUID)           rancangan siap
-           - tahap 2 (reset dari portal + tombstone)  rancangan v3 siap
+  N-01   Top-up bisa terkunci permanen                SELESAI, uji fisik menunggu (U-02)
+           - tahap 1 (layar tampilkan UUID)           SELESAI (PR #74)
+           - tahap 2 (reset dari portal + tombstone)  SELESAI (PR #75, #76)
+           - tinggal uji fisik U-02 (lihat bagian 2)
 
 
 --------------------------------------------------------------------------

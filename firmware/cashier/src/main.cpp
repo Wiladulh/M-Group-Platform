@@ -255,7 +255,8 @@ void submitTopup() {
         errorCode == "CARD_UNKNOWN" || errorCode == "CARD_LOCKED" ||
         errorCode == "CARD_INACTIVE" || errorCode == "MEMBER_SUSPENDED" ||
         errorCode == "INVALID_PIN" || errorCode == "OPERATOR_INVALID" ||
-        errorCode == "OPERATOR_LOCKED" || errorCode == "HTTPS_REQUIRED_FOR_OPERATOR_PIN";
+        errorCode == "OPERATOR_LOCKED" || errorCode == "HTTPS_REQUIRED_FOR_OPERATOR_PIN" ||
+        errorCode == "TOPUP_UUID_VOIDED";
     if (definitive) {
       preferences.remove("pending_topup_uuid");
       preferences.remove("pending_topup_started");
@@ -481,6 +482,20 @@ void handleWebSocketMessage(const String& type, JsonObjectConst data) {
   } else if (type == "cache.invalidate" || type == "cache.update" ||
              type == "card.status_changed" || type == "config.changed") {
     cacheRefreshRequested = true;
+  } else if (type == "topup.reset") {
+    // Admin reset the locked top-up UUID after checking the ledger (N-01 stage 2).
+    // Unlock only when the UUID matches the pending one; ack is sent regardless.
+    const String voidedUuid = data["txn_uuid"] | "";
+    const String pendingUuid = preferences.getString("pending_topup_uuid", "");
+    if (voidedUuid.length() > 0 && voidedUuid == pendingUuid) {
+      preferences.remove("pending_topup_uuid");
+      preferences.remove("pending_topup_started");
+      pendingTopupUnresolved = false;
+      pendingTopupWarningShown = false;
+      show("KUNCI TOP-UP DIBUKA", "Silakan ulangi");
+      screen = Screen::Result;
+      screenStarted = millis();
+    }
   } else if (type == "force_disconnect") {
     webSocket.stopUntilReboot();
     bindingActive = false;

@@ -27,7 +27,7 @@ String makeMessageUuid() {
 bool requiresAck(const String& type) {
   return type.startsWith("bind.") || type.startsWith("cache.") ||
          type.startsWith("card.") || type == "catalog.changed" ||
-         type == "config.changed";
+         type == "config.changed" || type == "topup.reset";
 }
 }  // namespace
 

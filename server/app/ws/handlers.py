@@ -15,12 +15,14 @@ from app.models import CardBindSession, Device, Member
 from app.security.device_token import verify_device_token
 from app.services.binding import BindingService
 from app.services.device_heartbeat import bind_hardware
+from app.services.topup_reset import TOPUP_RESET_ID_PREFIX, mark_acked, pending_for_device
 from app.ws.commands import (
     send_bind_cancel,
     send_bind_done,
     send_bind_error,
     send_bind_pin_required,
     send_bind_start,
+    send_topup_reset,
 )
 from app.ws.connection_manager import manager
 from app.ws.heartbeat import heartbeat
@@ -93,6 +95,10 @@ async def ws_device_endpoint(websocket: WebSocket) -> None:
             ).model_dump_json()
         )
         with db.SessionLocal() as session:
+            pending_resets = [row.txn_uuid for row in pending_for_device(session, device_pk)]
+        for txn_uuid in pending_resets:
+            asyncio.create_task(send_topup_reset(device_pk, txn_uuid))
+        with db.SessionLocal() as session:
             pending_bind = session.scalar(
                 select(CardBindSession)
                 .where(
@@ -151,7 +157,16 @@ async def ws_device_endpoint(websocket: WebSocket) -> None:
                             {"state": incoming.data.get("state"), "ts": incoming.ts}
                         )
             elif incoming.type == "ack":
-                manager.record_ack(device_pk, str(incoming.data.get("id", "")))
+                ack_id = str(incoming.data.get("id", ""))
+                manager.record_ack(device_pk, ack_id)
+                if ack_id.startswith(TOPUP_RESET_ID_PREFIX):
+                    with db.SessionLocal.begin() as session:
+                        mark_acked(
+                            session,
+                            device_pk,
+                            ack_id[len(TOPUP_RESET_ID_PREFIX) :],
+                            datetime.now(UTC),
+                        )
                 logger.debug(
                     "device_ws_ack device_id=%s message_id=%s",
                     hello.device_id,

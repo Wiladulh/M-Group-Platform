@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from app import db
+from app.errors import DomainError
 from app.main import app
 from app.models import (
     AuditLog,
@@ -16,11 +17,13 @@ from app.models import (
     Operator,
     OperatorDevice,
     TopUpRequest,
+    TopupReset,
     Transaction,
 )
 from app.security.device_token import generate_device_token, hash_device_token
 from app.security.operator_pin import hash_operator_pin
 from app.security.pins import hash_pin
+from app.services.topup_reset import request_topup_reset
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
@@ -271,3 +274,90 @@ def test_topup_creates_audit_log(topup_env):
     with topup_env["factory"]() as session:
         logs = session.scalars(select(AuditLog).where(AuditLog.action == "topup.cashier")).all()
         assert len(logs) == 1
+
+
+def _device(session, device_id: str) -> Device:
+    return session.scalar(select(Device).where(Device.device_id == device_id))
+
+
+def _reset(env, txn_uuid: str, device_id: str = "CSH-001") -> None:
+    with env["factory"]() as session:
+        device = _device(session, device_id)
+        request_topup_reset(session, device, txn_uuid, actor="admin", ip=None)
+        session.commit()
+
+
+def test_reset_tombstone_blocks_late_post_without_credit(topup_env):
+    _reset(topup_env, "topup-0001")
+
+    response = post(topup_env, txn_uuid="topup-0001")
+
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "TOPUP_UUID_VOIDED"
+    with topup_env["factory"]() as session:
+        assert session.scalar(select(Member.balance)) == 10_000
+        assert session.scalar(select(TopUpRequest.id)) is None
+        assert session.scalar(select(TopupReset.status)) == "PENDING_DELIVERY"
+
+
+def test_reset_allows_a_new_uuid_afterwards(topup_env):
+    _reset(topup_env, "topup-0003")
+
+    response = post(topup_env, txn_uuid="topup-0004")
+
+    assert response.status_code == 200, response.text
+    assert response.json()["balance_after"] == 15_000
+
+
+def test_reset_refused_when_uuid_already_in_ledger(topup_env):
+    first = post(topup_env, txn_uuid="topup-0002")
+    assert first.status_code == 200, first.text
+
+    with topup_env["factory"]() as session:
+        device = _device(session, "CSH-001")
+        with pytest.raises(DomainError) as exc:
+            request_topup_reset(session, device, "topup-0002", actor="admin", ip=None)
+        session.rollback()
+    assert exc.value.status_code == 409
+
+    with topup_env["factory"]() as session:
+        assert session.scalar(select(TopupReset.id)) is None
+
+
+def test_reset_is_idempotent_for_same_device(topup_env):
+    _reset(topup_env, "topup-0005")
+    _reset(topup_env, "topup-0005")
+
+    with topup_env["factory"]() as session:
+        rows = session.scalars(select(TopupReset)).all()
+        assert len(rows) == 1
+
+
+def test_reset_conflict_for_other_device(topup_env):
+    _reset(topup_env, "topup-0006", device_id="CSH-001")
+
+    with topup_env["factory"]() as session:
+        other = _device(session, "VND-001")
+        with pytest.raises(DomainError) as exc:
+            request_topup_reset(session, other, "topup-0006", actor="admin", ip=None)
+        session.rollback()
+    assert exc.value.status_code == 409
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "x" * 37])
+def test_reset_rejects_invalid_uuid(topup_env, bad):
+    with topup_env["factory"]() as session:
+        device = _device(session, "CSH-001")
+        with pytest.raises(DomainError) as exc:
+            request_topup_reset(session, device, bad, actor="admin", ip=None)
+        session.rollback()
+    assert exc.value.status_code == 400
+
+
+def test_reset_writes_audit_log(topup_env):
+    _reset(topup_env, "topup-0007")
+
+    with topup_env["factory"]() as session:
+        entry = session.scalar(select(AuditLog).where(AuditLog.action == "TOPUP_RESET_REQUESTED"))
+        assert entry is not None
+        assert entry.actor_id == "admin"

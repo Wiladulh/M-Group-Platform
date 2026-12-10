@@ -9,10 +9,12 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.dependencies.admin import require_admin
+from app.errors import DomainError
 from app.models import Device, DeviceEvent, Operator, OperatorDevice
 from app.routers.web import _token, _valid, templates
 from app.services import devices_admin as dev
 from app.services import operators_admin as ops
+from app.services import topup_reset as topup_reset_svc
 from app.services.cashier_views import operator_activity, topup_history
 from app.services.devices_admin import DeviceAdminError
 
@@ -297,6 +299,34 @@ def operator_pin(
         db.rollback()
         return _operator_redirect(error=str(exc))
     return _operator_redirect(flash="PIN operator diganti")
+
+
+@router.post("/cashiers/{device_pk}/topup-reset")
+def cashier_topup_reset(
+    device_pk: int,
+    request: Request,
+    txn_uuid: str | None = Form(None),
+    csrf_token: str | None = Form(None),
+    user=Depends(require_admin),  # noqa: B008
+    db: Session = Depends(get_session),  # noqa: B008
+):
+    """Record a tombstone for a locked top-up UUID after the admin checked the ledger."""
+    _check_csrf(csrf_token)
+    device = _cashier_or_404(db, device_pk)
+    try:
+        topup_reset_svc.request_topup_reset(
+            db, device, txn_uuid or "", actor=user.username, ip=_ip(request)
+        )
+    except DomainError as exc:
+        db.rollback()
+        return RedirectResponse(
+            f"/admin/cashiers/{device_pk}?error={_q(exc.rendered_message)}", status_code=303
+        )
+    db.commit()
+    return RedirectResponse(
+        f"/admin/cashiers/{device_pk}?flash={_q('Reset top-up dicatat, menunggu perangkat')}",
+        status_code=303,
+    )
 
 
 @router.post("/operators/{operator_id}/unlock")

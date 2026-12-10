@@ -101,6 +101,20 @@ void show(const String& first, const String& second = "") {
   display.display();
 }
 
+// Layar kunci top-up: menampilkan txn_uuid yang terkunci supaya admin
+// bisa mengecek ledger. Tidak membuka kunci.
+void showTopupLock(const String& uuid) {
+  display.clearDisplay();
+  display.setTextColor(SSD1306_WHITE);
+  display.setTextSize(1);
+  display.setCursor(0, 0);
+  display.println("TOP-UP BELUM PASTI");
+  display.println("Jangan ulangi!");
+  display.println(uuid.substring(0, 21));
+  if (uuid.length() > 21) display.println(uuid.substring(21));
+  display.display();
+}
+
 void showHome() {
   screen = Screen::Home;
   amountBuffer = "";
@@ -153,8 +167,8 @@ bool validPin(const String& pin) {
 
 void beginTopup() {
   if (pendingTopupUnresolved || preferences.getString("pending_topup_uuid", "").length() > 0) {
-    show("TOP-UP BELUM PASTI", "Jangan ulangi; cek admin");
-    delay(1500);
+    showTopupLock(preferences.getString("pending_topup_uuid", ""));
+    delay(6000);
     showHome();
     return;
   }
@@ -403,7 +417,7 @@ void resolvePendingTopup() {
         !pendingTopupWarningShown) {
       // NotFound is not proof that the original POST cannot still be processed.
       // Keep the UUID locked so an operator cannot accidentally create a second credit.
-      show("TOP-UP BELUM PASTI", "Jangan ulangi; cek admin");
+      showTopupLock(pendingUuid);
       screen = Screen::Result;
       screenStarted = millis();
       pendingTopupWarningShown = true;

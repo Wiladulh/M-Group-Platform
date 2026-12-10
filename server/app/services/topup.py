@@ -14,6 +14,7 @@ from app.models import (
     Operator,
     OperatorDevice,
     TopUpRequest,
+    TopupReset,
     Transaction,
 )
 from app.schemas.topup import TopupRequestPayload, TopupResponse
@@ -201,6 +202,17 @@ def process_cashier_topup(
 
     try:
         with session.begin():
+            # Tombstone check inside the locked transaction: a late POST for a UUID
+            # that admin reset must never credit (N-01 stage 2).
+            if (
+                session.scalar(select(TopupReset.id).where(TopupReset.txn_uuid == payload.txn_uuid))
+                is not None
+            ):
+                raise DomainError(
+                    code="TOPUP_UUID_VOIDED",
+                    status_code=409,
+                    details={"detail": "UUID top-up ini sudah dibatalkan oleh admin"},
+                )
             current_card = session.scalar(select(Card).where(Card.id == card_id).with_for_update())
             current_member = session.scalar(
                 select(Member).where(Member.id == member_id).with_for_update()

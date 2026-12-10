@@ -161,3 +161,22 @@ class TopUpRequest(TimestampMixin, Base):
     reversal_txn_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"))
     reverse_reason: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
+
+
+class TopupReset(TimestampMixin, Base):
+    """Voided top-up UUID (tombstone). A POST with this txn_uuid must never credit."""
+
+    __tablename__ = "topup_resets"
+    __table_args__ = (
+        UniqueConstraint("txn_uuid", name="uq_topup_resets_txn_uuid"),
+        CheckConstraint("status IN ('PENDING_DELIVERY', 'ACKED')", name="ck_topup_resets_status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    txn_uuid: Mapped[str] = mapped_column(String(36), nullable=False)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id"), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="PENDING_DELIVERY", server_default="PENDING_DELIVERY"
+    )
+    created_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    acked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

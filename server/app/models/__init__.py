@@ -15,6 +15,7 @@ from app.models.txn import (
     PendingSyncLog,
     ShortfallRecord,
     TopUpRequest,
+    TopupReset,
     Transaction,
 )
 
@@ -38,6 +39,7 @@ __all__ = [
     "Setting",
     "ShortfallRecord",
     "TimestampMixin",
+    "TopupReset",
     "TopUpRequest",
     "Transaction",
     "VendingSlot",

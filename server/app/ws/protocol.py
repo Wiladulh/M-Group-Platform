@@ -24,6 +24,7 @@ MessageType = Literal[
     "card.status_changed",
     "config.changed",
     "force_disconnect",
+    "topup.reset",
 ]
 
 

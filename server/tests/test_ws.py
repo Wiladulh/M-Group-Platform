@@ -8,7 +8,7 @@ import pytest
 from app import db
 from app.config import get_settings
 from app.main import app
-from app.models import Base, Device, DeviceEvent
+from app.models import Base, Device, DeviceEvent, TopupReset
 from app.security.device_token import generate_device_token, hash_device_token
 from app.services import offline_monitor
 from app.services.events import CacheUpdateEvent, CardStatusChangedEvent, _bus
@@ -371,5 +371,41 @@ def test_offline_alert_claim_is_idempotent(tmp_path, monkeypatch):
             claimed = session.get(DeviceEvent, event_id)
             assert claimed is not None
             assert claimed.detail == "alert_fired"
+    finally:
+        engine.dispose()
+
+
+def test_topup_reset_is_resent_on_hello_and_ack_marks_acked(tmp_path, monkeypatch):
+    engine, factory = _database(tmp_path, monkeypatch)
+    token = generate_device_token()
+    _device(factory, token)
+    with factory.begin() as session:
+        device = session.scalar(select(Device).where(Device.device_id == "CSH-WS"))
+        session.add(
+            TopupReset(
+                txn_uuid="topup-ws-0001",
+                device_id=device.id,
+                status="PENDING_DELIVERY",
+                created_by="admin",
+            )
+        )
+    try:
+        with TestClient(app) as client, client.websocket_connect("/ws/device") as ws:
+            ws.send_json(_hello(token))
+            assert ws.receive_json()["type"] == "hello_ok"
+            pushed = ws.receive_json()
+            assert pushed["type"] == "topup.reset"
+            assert pushed["id"] == "topup-reset:topup-ws-0001"
+            assert pushed["data"] == {"txn_uuid": "topup-ws-0001"}
+
+            ws.send_json(
+                {"v": 1, "id": "ack-1", "type": "ack", "ts": 1, "data": {"id": pushed["id"]}}
+            )
+            ws.send_json({"v": 1, "id": "ping-1", "type": "ping", "ts": 1, "data": {}})
+            assert ws.receive_json()["type"] == "pong"
+        with factory() as session:
+            row = session.scalar(select(TopupReset))
+            assert row.status == "ACKED"
+            assert row.acked_at is not None
     finally:
         engine.dispose()

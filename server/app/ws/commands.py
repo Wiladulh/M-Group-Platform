@@ -1,5 +1,6 @@
 """Acknowledged server-to-device binding command builders."""
 
+from app.services.topup_reset import TOPUP_RESET_ID_PREFIX
 from app.ws.connection_manager import manager
 from app.ws.protocol import EnvelopeEnvelope
 
@@ -52,5 +53,18 @@ async def send_bind_cancel(device_id_pk: int, session_uuid: str, reason: str) ->
     envelope = EnvelopeEnvelope.build(
         "bind.cancel",
         {"session_uuid": session_uuid, "reason": reason},
+    )
+    return await manager.send_with_ack(device_id_pk, envelope)
+
+
+async def send_topup_reset(device_id_pk: int, txn_uuid: str) -> bool:
+    """Push a voided top-up UUID. Returns True only if the socket accepted it.
+
+    The tombstone stays PENDING_DELIVERY until the device acks the message id.
+    """
+    envelope = EnvelopeEnvelope.build(
+        "topup.reset",
+        {"txn_uuid": txn_uuid},
+        message_id=f"{TOPUP_RESET_ID_PREFIX}{txn_uuid}",
     )
     return await manager.send_with_ack(device_id_pk, envelope)

@@ -1,5 +1,6 @@
 """Cashier top-up API, lockout, idempotency, audit and allowance tests."""
 
+import asyncio
 import time
 from datetime import UTC, datetime, timedelta
 
@@ -23,7 +24,13 @@ from app.models import (
 from app.security.device_token import generate_device_token, hash_device_token
 from app.security.operator_pin import hash_operator_pin
 from app.security.pins import hash_pin
-from app.services.topup_reset import request_topup_reset
+from app.services.topup_reset import (
+    mark_acked,
+    pending_for_device,
+    request_topup_reset,
+)
+from app.ws import commands as ws_commands
+from app.ws.connection_manager import manager
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
@@ -361,3 +368,46 @@ def test_reset_writes_audit_log(topup_env):
         entry = session.scalar(select(AuditLog).where(AuditLog.action == "TOPUP_RESET_REQUESTED"))
         assert entry is not None
         assert entry.actor_id == "admin"
+
+
+def test_send_topup_reset_envelope_is_prefixed_for_ack_mapping(monkeypatch):
+    sent = []
+
+    async def fake_send(device_pk, envelope):
+        sent.append((device_pk, envelope))
+        return True
+
+    monkeypatch.setattr(manager, "send_with_ack", fake_send)
+    delivered = asyncio.run(ws_commands.send_topup_reset(7, "topup-0010"))
+
+    assert delivered is True
+    device_pk, envelope = sent[0]
+    assert device_pk == 7
+    assert envelope.type == "topup.reset"
+    assert envelope.id == "topup-reset:topup-0010"
+    assert envelope.data == {"txn_uuid": "topup-0010"}
+
+
+def test_mark_acked_only_for_pending_row_of_same_device(topup_env):
+    from datetime import UTC, datetime
+
+    with topup_env["factory"]() as session:
+        device = session.scalar(select(Device).where(Device.device_id == "CSH-001"))
+        other = session.scalar(select(Device).where(Device.device_id == "VND-001"))
+        request_topup_reset(session, device, "topup-0011", actor="admin", ip=None)
+        session.commit()
+        device_pk, other_pk = device.id, other.id
+
+    now = datetime.now(UTC)
+    with topup_env["factory"]() as session:
+        assert [r.txn_uuid for r in pending_for_device(session, device_pk)] == ["topup-0011"]
+        assert mark_acked(session, other_pk, "topup-0011", now) is False
+        assert mark_acked(session, device_pk, "topup-0011", now) is True
+        session.commit()
+
+    with topup_env["factory"]() as session:
+        assert pending_for_device(session, device_pk) == []
+        assert mark_acked(session, device_pk, "topup-0011", now) is False
+        row = session.scalar(select(TopupReset))
+        assert row.status == "ACKED"
+        assert row.acked_at is not None

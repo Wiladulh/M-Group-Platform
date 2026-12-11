@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "mgroup_credentials.h"
+#include "mgroup_setup_code.h"
 #include "mgroup_member_cache.h"
 #include "mgroup_pin_verifier.h"
 #include "mgroup_offline_policy.h"
@@ -561,6 +562,32 @@ static void testIdKeyUrlFormats() {
   CHECK(!isValidServerUrl("HTTPS://api.contoh.com"));
 }
 
+
+static void testSetupCode() {
+  CHECK(isValidSetupCodeFormat("12345678"));
+  CHECK(!isValidSetupCodeFormat("1234567"));
+  CHECK(!isValidSetupCodeFormat("123456789"));
+  CHECK(!isValidSetupCodeFormat("1234567a"));
+  CHECK(!isValidSetupCodeFormat(""));
+
+  std::vector<uint8_t> salt(kSetupSaltBytes, 0x5A);
+  std::string saltHex = bytesToHex(salt);
+  std::string verifier = setupCodeVerifierHex("48213907", salt);
+  CHECK(verifier.size() == 64);
+  CHECK(verifier == setupCodeVerifierHex("48213907", salt));       // deterministic
+  CHECK(verifier != setupCodeVerifierHex("48213908", salt));       // code matters
+  std::vector<uint8_t> otherSalt(kSetupSaltBytes, 0x11);
+  CHECK(verifier != setupCodeVerifierHex("48213907", otherSalt));  // salt matters
+
+  CHECK(verifySetupCode("48213907", saltHex, verifier));
+  CHECK(!verifySetupCode("48213908", saltHex, verifier));
+  CHECK(!verifySetupCode("4821390", saltHex, verifier));           // wrong format
+  CHECK(!verifySetupCode("48213907", saltHex, verifier.substr(0, 63)));
+  CHECK(!verifySetupCode("48213907", "zz" + saltHex.substr(2), verifier));
+  CHECK(!verifySetupCode("48213907", saltHex.substr(0, 30), verifier));  // salt too short
+  CHECK(!verifySetupCode("48213907", saltHex, std::string(64, 'g')));
+}
+
 int main() {
   testMac();
   testUtil();
@@ -575,6 +602,7 @@ int main() {
   testHmacAndPbkdf2Vectors();
   testOfflinePinMatchesServer();
   testCredentialParse();
+  testSetupCode();
   testCredentialValidate();
   testIdKeyUrlFormats();
   std::printf("%d checks, %d failures\n", checks, failures);

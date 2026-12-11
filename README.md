@@ -60,6 +60,7 @@ uvicorn app.main:app --reload
 1. Admin membuat perangkat di WebUI (`/admin/cashiers/new` atau `/admin/vendings/new`). Device key ditampilkan satu kali.
 2. Firmware baru tanpa konfigurasi membuka WiFi AP `MGROUP-CASHIER-XXXX` atau `MGROUP-VENDING-XXXX` dengan Setup Code di layar. Setup Code menjadi password AP.
 3. Masukkan WiFi, alamat server, dan device key lewat portal provisioning. Cara tercepat: unduh berkas `mgroup-<device_id>.json` dari halaman Device Key, lalu unggah di `http://192.168.4.1/berkas` (P-01). Alamat server bisa diganti di `/alamat` dan hanya tersimpan setelah Test Connection berhasil.
+   - Perangkat yang sudah terkonfigurasi: tahan `D` + `*` 5 detik di layar utama, masukkan Kode Setup 8 digit. Portal terbuka 10 menit. Kode Setup yang hilang hanya bisa dipulihkan dengan menghapus flash lewat USB. Perangkat lama (tanpa kode) menampilkan Kode Setup baru sekali saat boot.
    - Alamat server di berkas diambil dari `PUBLIC_SERVER_URL` (kosong = alamat WebUI yang dibuka). Isi dengan domain tetap di produksi. Alamat cadangan: `PUBLIC_SERVER_URL_FALLBACK`.
 4. Setelah perangkat terhubung, heartbeat pertama mengikat MAC chip sebagai identitas fisik perangkat.
 

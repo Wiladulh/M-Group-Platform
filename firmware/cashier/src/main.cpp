@@ -19,6 +19,7 @@
 #include "cashier_pay.h"
 #include "mgroup_member_cache.h"
 #include "mgroup_pending_queue.h"
+#include "mgroup_setup_code.h"
 #include "mgroup_util.h"
 #include "pending_queue_storage.h"
 #include "member_cache_storage.h"
@@ -71,7 +72,7 @@ String caCertificate;
 String amountBuffer;
 String pinBuffer;
 String currentUid;
-enum class Screen : uint8_t { Home, Amount, WaitingCard, Pin, Result, BalanceCard, BalancePin, BindCard, BindWaiting, BindPin, BindConfirm, TopupOperatorNo, TopupOperatorPin, TopupAmount, TopupCard, TopupMemberPin };
+enum class Screen : uint8_t { Home, Amount, WaitingCard, Pin, Result, BalanceCard, BalancePin, BindCard, BindWaiting, BindPin, BindConfirm, TopupOperatorNo, TopupOperatorPin, TopupAmount, TopupCard, TopupMemberPin, SetupCode };
 Screen screen = Screen::Home;
 uint32_t screenStarted = 0;
 uint32_t lastRfidPollMs = 0;
@@ -88,6 +89,9 @@ bool pendingTopupUnresolved = false;
 bool pendingTopupWarningShown = false;
 uint32_t lastTopupResolveMs = 0;
 String bindPinBuffer;
+String setupCodeBuffer;
+uint32_t setupHoldStartMs = 0;
+uint32_t setupLockedUntilMs = 0;
 uint32_t bindTimeoutMs = 90000;
 uint32_t bindingStartedMs = 0;
 
@@ -547,6 +551,70 @@ void submitBalancePin() {
   screenStarted = millis();
 }
 
+// Tahan D + * selama 5 detik di layar utama (spec 6.8). Tidak butuh server.
+void beginSetupCodeEntry() {
+  if (millis() < setupLockedUntilMs) {
+    show("Terkunci", "Coba lagi " + String((setupLockedUntilMs - millis()) / 1000) + " dtk");
+    screen = Screen::Result;
+    screenStarted = millis();
+    return;
+  }
+  if (!setupCodeStored()) {
+    show("Kode Setup belum ada", "Hubungi admin");
+    screen = Screen::Result;
+    screenStarted = millis();
+    return;
+  }
+  setupCodeBuffer = "";
+  screen = Screen::SetupCode;
+  screenStarted = millis();
+  show("Kode Setup:", "8 digit  # lanjut");
+}
+
+void runSetupPortal(const String& code) {
+  show("Mode setup", "Portal 10 menit");
+  startProvisioning(code, mgroup::kSetupPortalSeconds);
+  ESP.restart();
+}
+
+void submitSetupCode() {
+  const String code = setupCodeBuffer;
+  setupCodeBuffer = "";
+  show("Memeriksa kode", "Tunggu...");
+  const String salt = preferences.getString("setup_salt", "");
+  const String verifier = preferences.getString("setup_verifier", "");
+  if (mgroup::verifySetupCode(code.c_str(), salt.c_str(), verifier.c_str())) {
+    preferences.putUInt("setup_fail", 0);
+    runSetupPortal(code);
+    return;
+  }
+  const uint32_t fails = preferences.getUInt("setup_fail", 0) + 1;
+  preferences.putUInt("setup_fail", fails);
+  if (fails >= mgroup::kSetupLockFailures) {
+    setupLockedUntilMs = millis() + mgroup::kSetupLockSeconds * 1000UL;
+    show("Terkunci 5 menit", "Kode salah berulang");
+  } else {
+    show("Kode salah", "Sisa " + String(mgroup::kSetupLockFailures - fails) + " kali");
+  }
+  screen = Screen::Result;
+  screenStarted = millis();
+}
+
+void checkSetupHold() {
+  if (screen != Screen::Home || !keypad.isPressed('D') || !keypad.isPressed('*')) {
+    setupHoldStartMs = 0;
+    return;
+  }
+  if (setupHoldStartMs == 0) {
+    setupHoldStartMs = millis();
+    return;
+  }
+  if (millis() - setupHoldStartMs >= 5000) {
+    setupHoldStartMs = 0;
+    beginSetupCodeEntry();
+  }
+}
+
 void handleKey(char key) {
   if (key == NO_KEY) return;
   screenStarted = millis();
@@ -595,6 +663,17 @@ void handleKey(char key) {
         submitPayment();
       } else if (key == '#' && screen == Screen::BalancePin) {
         submitBalancePin();
+      }
+      break;
+    case Screen::SetupCode:
+      if (key >= '0' && key <= '9' && setupCodeBuffer.length() < mgroup::kSetupCodeDigits) {
+        setupCodeBuffer += key;
+        show("Kode Setup:", String("********").substring(0, setupCodeBuffer.length()));
+      } else if (key == '*') {
+        if (setupCodeBuffer.length() > 0) setupCodeBuffer.remove(setupCodeBuffer.length() - 1);
+        show("Kode Setup:", String("********").substring(0, setupCodeBuffer.length()));
+      } else if (key == '#' && setupCodeBuffer.length() == mgroup::kSetupCodeDigits) {
+        submitSetupCode();
       }
       break;
     case Screen::TopupOperatorNo:
@@ -695,12 +774,27 @@ void handleKey(char key) {
   }
 }
 
-void startProvisioning() {
+// Kode Setup 8 digit acak. Hanya verifier (PBKDF2 + salt) yang disimpan di NVS.
+String generateSetupCode() {
+  const uint32_t code = esp_random() % 90000000UL + 10000000UL;
+  return String(code);
+}
+
+bool setupCodeStored() {
+  return preferences.getString("setup_verifier", "").length() > 0 &&
+         preferences.getString("setup_salt", "").length() > 0;
+}
+
+void saveSetupCode(const String& code) {
+  std::vector<uint8_t> salt(mgroup::kSetupSaltBytes);
+  for (uint8_t& b : salt) b = static_cast<uint8_t>(esp_random() & 0xFF);
+  preferences.putString("setup_salt", mgroup::bytesToHex(salt).c_str());
+  preferences.putString("setup_verifier", mgroup::setupCodeVerifierHex(code.c_str(), salt).c_str());
+}
+
+void startProvisioning(const String& setupPassword, uint32_t portalSeconds) {
   WiFiManager manager;
-  const uint32_t setupCode = esp_random() % 90000000UL + 10000000UL;
-  const String setupPassword = String(setupCode);
   show("Setup Wi-Fi", setupPassword);
-  Serial.printf("Setup AP password: %s\n", setupPassword.c_str());
   WiFiManagerParameter serverField("server", "Server URL", baseUrl.c_str(), 160);
   WiFiManagerParameter idField("device_id", "Device ID dari server", deviceId.c_str(), 32);
   WiFiManagerParameter tokenField("device_token", "Device Token", "", 96);
@@ -712,7 +806,7 @@ void startProvisioning() {
   manager.setWebServerCallback([&manager]() {
     cashier_portal::registerRoutes(manager.server.get(), preferences);
   });
-  manager.setConfigPortalTimeout(300);
+  manager.setConfigPortalTimeout(portalSeconds);
   manager.setConnectTimeout(20);
   manager.setSaveParamsCallback([&]() {
     preferences.putString("server_url", serverField.getValue());
@@ -766,6 +860,10 @@ void setup() {
   deviceToken = preferences.getString("device_token", "");
   caCertificate = preferences.getString("tls_ca", "");
   const bool freshNvs = preferencesReady && preferences.getUInt("boot_count", 0) == 0;
+  // Kunci Kode Setup tidak bisa dilewati dengan restart: hitungan gagal tetap tersimpan.
+  if (preferences.getUInt("setup_fail", 0) >= mgroup::kSetupLockFailures) {
+    setupLockedUntilMs = millis() + mgroup::kSetupLockSeconds * 1000UL;
+  }
   bootCounter = preferences.getUInt("boot_count", 0) + 1;
   preferences.putUInt("boot_count", bootCounter);
 
@@ -785,8 +883,19 @@ void setup() {
     }
   }
   if (baseUrl.length() == 0 || deviceId.length() == 0 || deviceToken.length() == 0 || WiFi.SSID().length() == 0) {
-    startProvisioning();
+    const String setupCode = generateSetupCode();
+    saveSetupCode(setupCode);
+    Serial.printf("Setup AP password: %s\n", setupCode.c_str());
+    startProvisioning(setupCode, 300);
   } else {
+    if (!setupCodeStored()) {
+      // Perangkat lama (sebelum Kode Setup ada): buat kode sekali, tampilkan di layar.
+      const String setupCode = generateSetupCode();
+      saveSetupCode(setupCode);
+      show("Kode Setup baru", setupCode);
+      Serial.printf("Setup code (new): %s\n", setupCode.c_str());
+      delay(10000);
+    }
     WiFi.mode(WIFI_STA);
     WiFi.begin();
     const uint32_t started = millis();
@@ -811,6 +920,7 @@ void setup() {
 void loop() {
   webSocket.loop();
   handleKey(keypad.getKey());
+  checkSetupHold();
   syncPendingQueue();
   resolvePendingTopup();
   refreshServerState(false);
@@ -831,7 +941,7 @@ void loop() {
        screen == Screen::Pin || screen == Screen::BalancePin ||
        screen == Screen::TopupOperatorNo || screen == Screen::TopupOperatorPin ||
        screen == Screen::TopupAmount || screen == Screen::TopupCard ||
-       screen == Screen::TopupMemberPin) &&
+       screen == Screen::TopupMemberPin || screen == Screen::SetupCode) &&
       millis() - screenStarted >= 30000) {
     show("Waktu habis", "Silakan ulangi");
     delay(1000);

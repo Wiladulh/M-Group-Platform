@@ -171,6 +171,7 @@ The Local Setup Portal is a small WebUI inside the device (module `provisioning`
 - Portal at `http://192.168.4.1/`. Login: username `admin`, password = Setup Code (10-minute session; 5 failures -> 5-minute lock). Must change Setup Code on first login (8 digits, different from before). Stored as PBKDF2 hash + salt in NVS.
 - Fields: up to 3 WiFi SSIDs + passwords, `server_url`, `server_url_fallback` (optional, e.g. other IP or `mgroup.local`), `device_id`, **Device Key** (both from server WebUI), mode (Cashier only: `manual` or `scanner`). Buttons: Test Connection (calls `GET /device/config` with entered credentials), Save and Reboot, Factory Reset. Portal never displays stored Device Key (field shows `••••`, empty = unchanged).
 - **Re-entering Setup (device already configured)**: on main screen hold `D` + `*` for 5 seconds -> screen `Kode Setup:` (input 8 digits via keypad). Correct -> portal opens 10 minutes in AP+STA mode (AP with Setup Code password); during this time transactions are disabled. 3 failures -> 5-minute lock. Does not require server or connection.
+- **Berkas kredensial (P-01, disetujui 2026-12-11)**: server mengunduh `mgroup-<device_id>.json` (schema_version, device_type, device_id, device_key, server_url, server_url_fallback, created_at) setelah registrasi dan Rotate Key. Server tidak menyimpan isinya. Portal punya `/berkas` (unggah, validasi, simpan, restart). Ganti alamat lewat `/alamat` hanya tersimpan setelah Test Connection (`GET /api/v1/device/config`) berhasil. Akses portal hanya lewat AP dengan Setup Code. Detail: `docs/proposals/P-01-berkas-kredensial.md`.
 - Forgot Setup Code: only recoverable by erasing flash via USB (written in firmware README). No backdoor.
 
 ### 6.9 Flash Partition (4MB, `partitions.csv`)
@@ -258,7 +259,7 @@ GPIO33-37 used by PSRAM, GPIO19/20 USB: DO NOT USE. All pins in `include/pins_ve
 - Serial log does not print full UID, PIN, or hash.
 
 ### 9.7 Vending Provisioning
-Identical to Section 6.8 (same `provisioning` module), with differences: AP SSID `MGROUP-VENDING-XXXX`; no mode option; `has_drop_sensor` field (true or false); effective slot count comes from server (`slot_count`), not portal. AES-256 cache encryption key generated automatically and stored in NVS on first boot (never displayed). Re-enter Setup: hold `D` + `*` 5 sec on main screen then enter Setup Code.
+Identical to Section 6.8 (same `provisioning` module), with differences: AP SSID `MGROUP-VENDING-XXXX`; no mode option; `has_drop_sensor` field (true or false); effective slot count comes from server (`slot_count`), not portal. AES-256 cache encryption key generated automatically and stored in NVS on first boot (never displayed). Re-enter Setup: hold `D` + `*` 5 sec on main screen then enter Setup Code. Berkas kredensial dan ganti alamat mengikuti Section 6.8 (P-01). Firmware Vending belum dibuat.
 
 ## 10. OFFLINE RESILIENCE (VENDING and CASHIER, same engine)
 

@@ -31,3 +31,7 @@ Di luar sidebar: login (`/admin/login`) dan logout (`POST /admin/logout`).
 ## Screenshot
 
 Screenshot per menu pada 1280 dan 390 px (spec §15) belum diambil. Dashboard sudah diverifikasi secara visual pada 1280 px dengan data seed. Pengambilan screenshot untuk semua menu dan viewport 390 px masih perlu dikerjakan dengan Playwright.
+
+## Berkas kredensial (P-01)
+
+Setelah registrasi Cashier atau Vending, dan setelah Rotate Key, halaman Device Key menampilkan tombol **Unduh berkas konfigurasi** (`mgroup-<device_id>.json`). Berkas dibuat di browser dari Device Key yang baru ditampilkan. Server tidak menyimpan atau mencatat isi berkas, sehingga berkas tidak bisa dibuat ulang: jika hilang, lakukan Rotate Key. Alamat di berkas diambil dari `PUBLIC_SERVER_URL` (kosong = alamat WebUI yang dibuka).

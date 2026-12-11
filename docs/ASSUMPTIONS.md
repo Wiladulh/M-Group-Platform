@@ -382,3 +382,11 @@
 - Cek saldo selalu mengambil saldo realtime dari server. Cashier dan Vending tidak menampilkan saldo dari cache saat offline. Layar menampilkan bahwa cek saldo memerlukan koneksi.
 - Ini menyimpang dari spec v1.3 §6.6 (Cashier saat offline), §8 (`Saldo (offline, per HH:MM)`), dan Decision Log baris 1. Spec belum direvisi. Sampai direvisi, dokumen ini yang berlaku.
 - Server sudah online-only: `POST /api/v1/balance-check` memerlukan perangkat terautentikasi dan PIN, tanpa jalur offline.
+
+## Keputusan v1.7 (disepakati pemilik, 2026-12-12)
+Sumber: spec v1.7 bagian 17 nomor 40–49.
+
+## QRIS tidak menambah saldo member (asumsi, perlu konfirmasi pemilik)
+- Pembayaran QRIS (Xendit) dianggap penjualan langsung: tidak mengkredit saldo member dan tidak membuat baris ledger member.
+- Dicatat di `qris_invoices` dan ditampilkan di laporan sebagai bagian terpisah.
+- Jika pemilik menginginkan QRIS mengisi saldo member, keputusan ini harus direvisi.

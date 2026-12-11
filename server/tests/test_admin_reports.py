@@ -23,6 +23,7 @@ from app.models import (
     Transaction,
 )
 from app.services.admin_auth import create_admin_session
+from app.services.admin_views import WIB
 from app.services.reports import build_report, resolve_window
 from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
@@ -32,7 +33,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
-WIB_TODAY = datetime.now(UTC).astimezone().date()
+WIB_TODAY = datetime.now(WIB).date()
 NOW = datetime.now(UTC).replace(tzinfo=None)
 
 

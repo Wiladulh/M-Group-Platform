@@ -8,7 +8,9 @@
 
 class CashierWebSocket {
  public:
-  using MessageHandler = std::function<void(const String&, JsonObjectConst)>;
+  // The handler may add fields to ackData; they are sent with the ack (N-02:
+  // topup.reset sets "unlocked"). Other message types leave it empty.
+  using MessageHandler = std::function<void(const String&, JsonObjectConst, JsonObject)>;
 
   void begin(const String& baseUrl, const String& deviceId, const String& deviceToken,
              const String& caCertificate, MessageHandler handler);
@@ -26,7 +28,7 @@ class CashierWebSocket {
   void sendHello();
   void sendPing();
   bool sendEnvelope(const char* type, JsonObjectConst data);
-  void sendAck(const String& messageId);
+  void sendAck(JsonObjectConst data);
 
   WebSocketsClient client_;
   String deviceId_;

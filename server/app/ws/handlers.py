@@ -159,7 +159,11 @@ async def ws_device_endpoint(websocket: WebSocket) -> None:
             elif incoming.type == "ack":
                 ack_id = str(incoming.data.get("id", ""))
                 manager.record_ack(device_pk, ack_id)
-                if ack_id.startswith(TOPUP_RESET_ID_PREFIX):
+                # Only "unlocked": true proves the device actually opened the lock (N-02).
+                if (
+                    ack_id.startswith(TOPUP_RESET_ID_PREFIX)
+                    and incoming.data.get("unlocked") is True
+                ):
                     with db.SessionLocal.begin() as session:
                         mark_acked(
                             session,

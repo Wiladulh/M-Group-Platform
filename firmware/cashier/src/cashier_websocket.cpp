@@ -130,10 +130,7 @@ void CashierWebSocket::sendPing() {
   if (sendEnvelope("ping", data)) lastPingMs_ = millis();
 }
 
-void CashierWebSocket::sendAck(const String& messageId) {
-  JsonDocument document;
-  JsonObject data = document.to<JsonObject>();
-  data["id"] = messageId;
+void CashierWebSocket::sendAck(JsonObjectConst data) {
   sendEnvelope("ack", data);
 }
 
@@ -166,8 +163,11 @@ void CashierWebSocket::onEvent(WStype_t type, uint8_t* payload, size_t length) {
   } else if (messageType == "pong") {
     lastPongMs_ = millis();
   }
-  if (handler_) handler_(messageType, data);
-  if (requiresAck(messageType)) sendAck(messageId);
+  JsonDocument ackDocument;
+  JsonObject ackData = ackDocument.to<JsonObject>();
+  ackData["id"] = messageId;
+  if (handler_) handler_(messageType, data, ackData);
+  if (requiresAck(messageType)) sendAck(ackData);
 }
 
 bool CashierWebSocket::sendCardScanned(const String& sessionUuid, const String& uid,

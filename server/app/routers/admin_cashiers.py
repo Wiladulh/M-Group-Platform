@@ -16,6 +16,7 @@ from app.services import devices_admin as dev
 from app.services import operators_admin as ops
 from app.services import topup_reset as topup_reset_svc
 from app.services.cashier_views import operator_activity, topup_history
+from app.services.credential_file import credential_filename, credential_for_response
 from app.services.devices_admin import DeviceAdminError
 from app.ws.commands import send_topup_reset
 
@@ -155,6 +156,10 @@ def cashier_create(
             "device_id": issued.device.device_id,
             "device_pk": issued.device.id,
             "device_key": issued.device_key,
+            "credential": credential_for_response(
+                request, "cashier", issued.device.device_id, issued.device_key
+            ),
+            "credential_filename": credential_filename(issued.device.device_id),
             "heading": "Cashier terdaftar",
         },
     )
@@ -497,6 +502,8 @@ def cashier_rotate_key(
             "device_id": device.device_id,
             "device_pk": device.id,
             "device_key": key,
+            "credential": credential_for_response(request, "cashier", device.device_id, key),
+            "credential_filename": credential_filename(device.device_id),
             "heading": "Device Key baru",
         },
     )

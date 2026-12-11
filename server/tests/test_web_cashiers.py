@@ -413,3 +413,50 @@ def test_topup_reset_post_without_csrf_creates_nothing(admin_client):
     assert response.status_code in (400, 403)
     with factory() as db:
         assert db.scalar(select(TopupReset.id)) is None
+
+
+CREDENTIAL_RE = re.compile(
+    r'<script type="application/json" id="credential-data">(.*?)</script>', re.S
+)
+
+
+def test_key_page_embeds_credential_file_matching_key(admin_client):
+    import json
+
+    client, _factory = admin_client
+    response = _create_cashier(client)
+    key = KEY_RE.search(response.text).group(1)
+    raw = CREDENTIAL_RE.search(response.text)
+    assert raw is not None
+    credential = json.loads(raw.group(1))
+    assert credential["schema_version"] == 1
+    assert credential["device_type"] == "cashier"
+    assert credential["device_id"] == "CSH-001"
+    assert credential["device_key"] == key
+    assert credential["server_url"] == "http://testserver"
+    assert credential["server_url_fallback"] == ""
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", credential["created_at"])
+    assert 'data-filename="mgroup-CSH-001.json"' in response.text
+
+
+def test_rotate_key_page_embeds_new_credential(admin_client):
+    import json
+
+    client, _factory = admin_client
+    _create_cashier(client)
+    response = client.post("/admin/cashiers/1/rotate-key", data={"csrf_token": _csrf(client)})
+    assert response.status_code == 200, response.text
+    new_key = KEY_RE.search(response.text).group(1)
+    credential = json.loads(CREDENTIAL_RE.search(response.text).group(1))
+    assert credential["device_key"] == new_key
+    assert credential["device_id"] == "CSH-001"
+
+
+def test_plaintext_device_key_is_not_stored_anywhere(admin_client):
+    client, factory = admin_client
+    response = _create_cashier(client)
+    key = KEY_RE.search(response.text).group(1)
+    with factory() as db:
+        for table in Base.metadata.sorted_tables:
+            for row in db.execute(table.select()):
+                assert key not in str(row), table.name

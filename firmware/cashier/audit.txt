@@ -1,5 +1,5 @@
 ==========================================================================
-AUDIT FIRMWARE CASHIER - DAFTAR PEKERJAAN TERBUKA (VERSI 6)
+AUDIT FIRMWARE CASHIER - DAFTAR PEKERJAAN TERBUKA (VERSI 7)
 ==========================================================================
 
 Dokumen ini hanya memuat pekerjaan yang BELUM selesai. Temuan yang sudah
@@ -16,7 +16,7 @@ RINGKASAN
 
   ID     Prioritas  Jenis         Pekerjaan                                 Status
   -----  ---------  ------------  ----------------------------------------  ---------
-  N-02   1          Bug           Reset ditandai ACKED walau UUID salah     Belum
+  N-03   2          Lanjutan      Reset salah: pesan UI dan pembatalan      Belum
   U-01   2          Uji fisik     Cabut daya saat antrean ditulis           Belum
   U-02   2          Uji fisik     Top-up tertunda dan reset (N-01, N-02)    Belum
   U-03   2          Uji fisik     Cache member dengan dan tanpa PIN         Belum
@@ -28,43 +28,26 @@ RINGKASAN
 
 
 --------------------------------------------------------------------------
-N-02  RESET TERCATAT ACKED WALAU UUID TIDAK COCOK (prioritas 1)
+N-03  LANJUTAN DARI N-02 (prioritas 2)
 --------------------------------------------------------------------------
 
-Lokasi
-  firmware: src/cashier_websocket.cpp (requiresAck, sendAck)
-            src/main.cpp (cabang "topup.reset" di handleWebSocketMessage)
-  server:   server/app/ws/handlers.py (cabang ack topup-reset:)
-            server/app/services/topup_reset.py (mark_acked)
+N-02 (perbaikan ack "unlocked") sudah dikerjakan. Yang belum:
 
-Masalah
-  Firmware mengirim ack untuk topup.reset walaupun txn_uuid tidak cocok
-  dengan UUID yang tertahan. Ack itu tidak membawa informasi apakah kunci
-  terbuka. Server menandai ACKED untuk setiap ack, jadi portal menampilkan
-  reset terkonfirmasi, padahal perangkat masih terkunci.
+  a. Pesan di portal. Reset dengan UUID salah sekarang tetap berstatus
+     PENDING_DELIVERY, tanpa keterangan bahwa perangkat menolak. Ini perlu
+     kolom atau catatan bahwa perangkat mengirim unlocked false, lalu
+     pesan "UUID tidak cocok dengan kunci perangkat, periksa UUID di layar".
+  b. Pembatalan reset tertunda. Reset yang salah terus dikirim ulang setiap
+     perangkat terhubung dan tidak bisa dihapus dari portal. Perlu tombol
+     "Batalkan" yang hanya bisa dipakai saat status PENDING_DELIVERY.
+     Pembatalan hanya boleh menghapus tombstone yang belum ACKED; begitu
+     tombstone ACKED, tidak boleh dibatalkan.
 
-Penyebab
-  Admin bisa salah mengetik UUID di form reset. Server hanya memastikan
-  UUID itu belum ada di ledger, bukan bahwa itu yang tertahan di perangkat.
-
-Dampak
-  Operator tetap tidak bisa top-up. Admin mengira masalah sudah selesai
-  dan tidak mengulang dengan UUID yang benar.
-
-Perbaikan (belum dikerjakan)
-  1. Firmware: sendAck() untuk topup.reset menyertakan "unlocked": true
-     jika kunci benar-benar dibuka, false jika tidak.
-  2. Server: mark_acked() hanya dipanggil jika unlocked == true. Jika false,
-     status tetap PENDING_DELIVERY dan portal menampilkan
-     "UUID tidak cocok dengan kunci perangkat, periksa lagi UUID di layar".
-  3. Tes:
-     - ack dengan unlocked false tidak mengubah status;
-     - ack dengan unlocked true mengubah status menjadi ACKED.
-
-Cara cek
-  - Reset dengan UUID salah: status tetap menunggu, layar Cashier tetap
-    "TOP-UP BELUM PASTI".
-  - Reset dengan UUID benar: status ACKED, layar Cashier kembali normal.
+Catatan: pembatalan harus dicek ulang terhadap race dengan POST lama.
+Jika tombstone dibatalkan, POST dengan UUID itu bisa mengkredit lagi.
+Karena itu pembatalan hanya aman bila tombstone belum pernah dikirim
+ke perangkat atau bila perangkat sudah mengonfirmasi unlocked false.
+Perlu keputusan sebelum dikerjakan.
 
 
 --------------------------------------------------------------------------
@@ -170,8 +153,8 @@ Pekerjaan setelah disetujui:
 URUTAN KERJA
 --------------------------------------------------------------------------
 
-  1. N-02 (firmware dan server).
-  2. Uji U-01 sampai U-05, termasuk U-02 bagian f setelah N-02 selesai.
+  1. N-02 sudah selesai. Lanjut ke uji fisik dan N-03.
+  2. Uji U-01 sampai U-05, termasuk U-02 bagian f (sekarang bisa diuji).
   3. P-01 setelah K1 sampai K3 disetujui.
   4. R-01.
   5. K-01 hanya setelah syarat terpenuhi.

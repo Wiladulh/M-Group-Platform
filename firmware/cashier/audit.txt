@@ -1,5 +1,5 @@
 ==========================================================================
-AUDIT FIRMWARE CASHIER - DAFTAR PEKERJAAN TERBUKA (VERSI 8)
+AUDIT FIRMWARE CASHIER - DAFTAR PEKERJAAN TERBUKA (VERSI 9)
 ==========================================================================
 
 Dokumen ini hanya memuat pekerjaan yang BELUM selesai. Temuan yang sudah
@@ -24,7 +24,7 @@ RINGKASAN
   U-05   2          Uji fisik     Kapasitas cache 100                       Belum
   R-01   3          Server        Batas device_id 12 karakter               Belum
   K-01   4          Keputusan     Pembayaran offline                        Tertunda
-  P-01   3          Lanjutan      Masuk ke portal ganti alamat (D+* lalu Kode) Belum
+  P-01   3          Uji           Uji fisik P-01 dan D+* (lihat bagian P-01)   Belum
   P-02   3          Lanjutan      Alamat cadangan dipakai firmware (fallback) Belum
   P-03   3          Lanjutan      Portal Vending (firmware Vending belum dibuat) Belum
 
@@ -61,17 +61,18 @@ K3 Vending ikut desain). Yang sudah dibuat di branch feat/p01-berkas-kredensial:
 server mengunduh berkas, firmware-common memvalidasi berkas (host test),
 portal Cashier punya /berkas dan /alamat (Test Connection). Yang belum:
 
-  a. Jalur masuk ke portal untuk perangkat yang sudah terkonfigurasi. Spec
-     6.8 mewajibkan D+* 5 detik lalu Kode Setup. Firmware belum punya ini
-     (bukan bagian P-01 murni, tapi tanpa ini ganti alamat hanya bisa
-     dilakukan lewat reset konfigurasi). Perlu dikerjakan sebelum uji P-01.
+  a. (Selesai, branch feat/setup-code-hold) Jalur D+* 5 detik di layar
+     utama lalu Kode Setup (spec 6.8). Kode disimpan sebagai verifier
+     PBKDF2 di NVS. 3 kali salah: kunci 5 menit, hitungan tetap tersimpan
+     sehingga restart tidak melewati kunci. Portal terbuka 10 menit.
+     Perangkat lama tanpa verifier: Kode Setup baru tampil sekali saat boot.
   b. Alamat cadangan (server_url_fallback) disimpan tetapi firmware belum
      mencobanya saat alamat utama gagal.
   c. Firmware Vending belum dibuat, jadi portal Vending (K3) belum ada.
   d. Uji fisik P-01: unggah berkas valid, berkas salah, ganti alamat dengan
      Test Connection gagal dan berhasil. Ditunda sampai hardware siap.
 
-Cara akses rute portal (saat ini): hubungkan ke AP MGROUP-CASHIER-XXXX
+Cara akses rute portal (saat ini, lewat Kode Setup): hubungkan ke AP MGROUP-CASHIER-XXXX
 dengan Setup Code, lalu buka http://192.168.4.1/berkas atau /alamat.
 
 

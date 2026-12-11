@@ -551,6 +551,9 @@ void submitBalancePin() {
   screenStarted = millis();
 }
 
+bool setupCodeStored();
+void startProvisioning(const String& setupPassword, uint32_t portalSeconds);
+
 // Tahan D + * selama 5 detik di layar utama (spec 6.8). Tidak butuh server.
 void beginSetupCodeEntry() {
   if (millis() < setupLockedUntilMs) {

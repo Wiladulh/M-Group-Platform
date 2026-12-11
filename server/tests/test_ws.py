@@ -398,8 +398,29 @@ def test_topup_reset_is_resent_on_hello_and_ack_marks_acked(tmp_path, monkeypatc
             assert pushed["id"] == "topup-reset:topup-ws-0001"
             assert pushed["data"] == {"txn_uuid": "topup-ws-0001"}
 
+            # N-02: a mismatched UUID is acked with unlocked false and must not change status.
             ws.send_json(
-                {"v": 1, "id": "ack-1", "type": "ack", "ts": 1, "data": {"id": pushed["id"]}}
+                {
+                    "v": 1,
+                    "id": "ack-0",
+                    "type": "ack",
+                    "ts": 1,
+                    "data": {"id": pushed["id"], "unlocked": False},
+                }
+            )
+            ws.send_json({"v": 1, "id": "ping-0", "type": "ping", "ts": 1, "data": {}})
+            assert ws.receive_json()["type"] == "pong"
+            with factory() as session:
+                assert session.scalar(select(TopupReset.status)) == "PENDING_DELIVERY"
+
+            ws.send_json(
+                {
+                    "v": 1,
+                    "id": "ack-1",
+                    "type": "ack",
+                    "ts": 1,
+                    "data": {"id": pushed["id"], "unlocked": True},
+                }
             )
             ws.send_json({"v": 1, "id": "ping-1", "type": "ping", "ts": 1, "data": {}})
             assert ws.receive_json()["type"] == "pong"

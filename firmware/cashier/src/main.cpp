@@ -434,7 +434,7 @@ void resolvePendingTopup() {
   }
 }
 
-void handleWebSocketMessage(const String& type, JsonObjectConst data) {
+void handleWebSocketMessage(const String& type, JsonObjectConst data, JsonObject ackData) {
   if (type == "bind.start") {
     bindSessionUuid = data["session_uuid"] | "";
     bindMemberName = data["member_name"] | "";
@@ -487,7 +487,10 @@ void handleWebSocketMessage(const String& type, JsonObjectConst data) {
     // Unlock only when the UUID matches the pending one; ack is sent regardless.
     const String voidedUuid = data["txn_uuid"] | "";
     const String pendingUuid = preferences.getString("pending_topup_uuid", "");
-    if (voidedUuid.length() > 0 && voidedUuid == pendingUuid) {
+    // Server marks the reset ACKED only when "unlocked" is true (N-02).
+    const bool unlocked = voidedUuid.length() > 0 && voidedUuid == pendingUuid;
+    ackData["unlocked"] = unlocked;
+    if (unlocked) {
       preferences.remove("pending_topup_uuid");
       preferences.remove("pending_topup_started");
       pendingTopupUnresolved = false;

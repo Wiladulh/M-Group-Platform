@@ -1,7 +1,7 @@
 # P-01: Berkas kredensial dan ganti alamat server
 
-Status: **DIUSULKAN, belum disetujui.** Dokumen ini belum mengubah spec
-(`m-group-platform-spec.md`) dan belum ada kode yang diubah.
+Status: **DISETUJUI** untuk K1 sampai K3 (usulan dipakai). Spec
+(`m-group-platform-spec.md`) belum diubah. Implementasi belum dimulai.
 
 Dokumen ini adalah addendum untuk bagian 6.8 (Provisioning dan Local Setup
 Portal) dan 9.7 (Vending Provisioning) di spec.

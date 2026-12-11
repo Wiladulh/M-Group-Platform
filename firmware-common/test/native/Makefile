@@ -4,7 +4,7 @@ CXXFLAGS ?= -std=c++17 -Wall -Wextra -Werror -O1 -g
 ROOT := ../..
 SRC := $(ROOT)/src/mgroup_util.cpp $(ROOT)/src/mgroup_offline_policy.cpp \
        $(ROOT)/src/mgroup_member_cache.cpp $(ROOT)/src/mgroup_pending_queue.cpp \
-       $(ROOT)/src/mgroup_pin_verifier.cpp
+       $(ROOT)/src/mgroup_pin_verifier.cpp $(ROOT)/src/mgroup_credentials.cpp
 INC := -I$(ROOT)/include
 
 test_firmware_common: test_firmware_common.cpp $(SRC)

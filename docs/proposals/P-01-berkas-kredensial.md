@@ -1,7 +1,8 @@
 # P-01: Berkas kredensial dan ganti alamat server
 
-Status: **DISETUJUI** untuk K1 sampai K3 (usulan dipakai). Spec
-(`m-group-platform-spec.md`) belum diubah. Implementasi belum dimulai.
+Status: **DISETUJUI** (K1 sampai K3) dan **DIIMPLEMENTASI SEBAGIAN**: server,
+firmware-common, portal Cashier. Sisa pekerjaan ada di `firmware/cashier/audit.txt`
+(P-01 lanjutan, P-02, P-03). Spec 6.8 dan 9.7 sudah diperbarui.
 
 Dokumen ini adalah addendum untuk bagian 6.8 (Provisioning dan Local Setup
 Portal) dan 9.7 (Vending Provisioning) di spec.

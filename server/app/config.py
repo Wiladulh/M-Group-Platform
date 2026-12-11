@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     app_version: str = "1.3.0"
     enable_api_docs: bool = True
     alert_webhook_url: str = ""
+    # Alamat server yang dimasukkan ke berkas kredensial (P-01). Kosong = alamat
+    # tempat WebUI ini dibuka. Isi dengan domain tetap di produksi.
+    public_server_url: str = ""
+    public_server_url_fallback: str = ""
     database_url: str = "sqlite:///./mgroup.db"
     media_dir: str = "./media"
 

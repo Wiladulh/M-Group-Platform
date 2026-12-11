@@ -15,6 +15,7 @@
 
 #include "pins_cashier.h"
 #include "cashier_api.h"
+#include "cashier_portal.h"
 #include "cashier_pay.h"
 #include "mgroup_member_cache.h"
 #include "mgroup_pending_queue.h"
@@ -708,6 +709,9 @@ void startProvisioning() {
   manager.addParameter(&idField);
   manager.addParameter(&tokenField);
   manager.addParameter(&caField);
+  manager.setWebServerCallback([&manager]() {
+    cashier_portal::registerRoutes(manager.server.get(), preferences);
+  });
   manager.setConfigPortalTimeout(300);
   manager.setConnectTimeout(20);
   manager.setSaveParamsCallback([&]() {

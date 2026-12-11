@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "mgroup_credentials.h"
 #include "mgroup_member_cache.h"
 #include "mgroup_pin_verifier.h"
 #include "mgroup_offline_policy.h"
@@ -470,6 +471,96 @@ static void testOfflinePinMatchesServer() {
   CHECK(!verifyOfflinePin(shortVerifier, "4610"));
 }
 
+
+static const char* kGoodFile =
+    "{\n  \"schema_version\": 1,\n  \"device_type\": \"cashier\",\n"
+    "  \"device_id\": \"CSH-001\",\n"
+    "  \"device_key\": \"0123456789abcdefABCDEF0123456789_-abcdefghx\",\n"
+    "  \"server_url\": \"https://api.contoh.com\",\n"
+    "  \"server_url_fallback\": \"http://192.168.1.10:8000\",\n"
+    "  \"created_at\": \"2026-12-10T12:00:00Z\"\n}\n";
+
+static void testCredentialParse() {
+  CredentialFields f;
+  CHECK(parseCredentialJson(kGoodFile, f).empty());
+  CHECK(f.schemaVersion == 1);
+  CHECK(f.deviceType == "cashier");
+  CHECK(f.deviceId == "CSH-001");
+  CHECK(f.deviceKey.size() == 43);
+  CHECK(f.serverUrl == "https://api.contoh.com");
+  CHECK(f.serverUrlFallback == "http://192.168.1.10:8000");
+
+  CredentialFields noFallback;
+  CHECK(parseCredentialJson("{\"schema_version\":1,\"server_url\":\"http://10.0.0.5:8000\",\"x\":null,\"y\":true}", noFallback).empty());
+  CHECK(noFallback.serverUrl == "http://10.0.0.5:8000");
+  CHECK(noFallback.serverUrlFallback.empty());
+
+  CredentialFields escaped;
+  CHECK(parseCredentialJson("{\"device_id\":\"A\\u0042\\/\\\"\"}", escaped).empty());
+  CHECK(escaped.deviceId == "AB/\"");
+
+  CredentialFields out;
+  CHECK(!parseCredentialJson("", out).empty());
+  CHECK(!parseCredentialJson("[]", out).empty());
+  CHECK(!parseCredentialJson("{\"device_id\":\"CSH-001\"", out).empty());
+  CHECK(!parseCredentialJson("{\"device_id\":\"CSH-001\"} trailing", out).empty());
+  CHECK(!parseCredentialJson("{\"device_id\":\"CSH-001\",}", out).empty());
+  CHECK(!parseCredentialJson("{\"a\":{\"b\":1}}", out).empty());
+  CHECK(!parseCredentialJson("{\"schema_version\":1x}", out).empty());
+  CHECK(!parseCredentialJson("{\"device_id\":\"bad\\q\"}", out).empty());
+  CHECK(!parseCredentialJson("{}", out).empty());
+  std::string big = "{\"x\":\"" + std::string(kCredentialMaxBytes, 'a') + "\"}";
+  CHECK(parseCredentialJson(big, out) == "Berkas terlalu besar");
+}
+
+static void testCredentialValidate() {
+  CredentialFields f;
+  parseCredentialJson(kGoodFile, f);
+  CHECK(validateCredentialFields(f, "cashier").empty());
+
+  CredentialFields wrongType = f;
+  wrongType.deviceType = "vending";
+  CHECK(validateCredentialFields(wrongType, "cashier") == "Berkas untuk vending, bukan cashier");
+
+  CredentialFields wrongVersion = f;
+  wrongVersion.schemaVersion = 2;
+  CHECK(!validateCredentialFields(wrongVersion, "cashier").empty());
+
+  CredentialFields badId = f;
+  badId.deviceId = "CSH-1";
+  CHECK(validateCredentialFields(badId, "cashier") == "Device ID tidak valid");
+
+  CredentialFields badKey = f;
+  badKey.deviceKey = "too-short";
+  CHECK(validateCredentialFields(badKey, "cashier") == "Device Key tidak valid");
+
+  CredentialFields noScheme = f;
+  noScheme.serverUrl = "api.contoh.com";
+  CHECK(!validateCredentialFields(noScheme, "cashier").empty());
+
+  CredentialFields badFallback = f;
+  badFallback.serverUrlFallback = "ftp://10.0.0.1";
+  CHECK(!validateCredentialFields(badFallback, "cashier").empty());
+}
+
+static void testIdKeyUrlFormats() {
+  CHECK(isValidDeviceId("CSH-001"));
+  CHECK(isValidDeviceId("VND-1234"));
+  CHECK(isValidDeviceId("VND-12345678"));            // 12 characters
+  CHECK(!isValidDeviceId("VND-123456789"));          // 13 characters
+  CHECK(!isValidDeviceId("CSH-01"));                 // fewer than 3 digits
+  CHECK(!isValidDeviceId("XYZ-001"));
+  CHECK(!isValidDeviceId("CSH-00A"));
+  CHECK(!isValidDeviceId(""));
+
+  CHECK(isValidServerUrl("http://192.168.1.10:8000"));
+  CHECK(isValidServerUrl("https://api.contoh.com"));
+  CHECK(!isValidServerUrl("https://"));
+  CHECK(!isValidServerUrl("https:///path"));
+  CHECK(!isValidServerUrl("https://api contoh.com"));
+  CHECK(!isValidServerUrl("HTTPS://api.contoh.com"));
+}
+
 int main() {
   testMac();
   testUtil();
@@ -483,6 +574,9 @@ int main() {
   testSha256Vectors();
   testHmacAndPbkdf2Vectors();
   testOfflinePinMatchesServer();
+  testCredentialParse();
+  testCredentialValidate();
+  testIdKeyUrlFormats();
   std::printf("%d checks, %d failures\n", checks, failures);
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

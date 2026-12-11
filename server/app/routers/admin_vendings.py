@@ -15,6 +15,7 @@ from app.routers.web import _token, _valid, templates
 from app.services import devices_admin as dev
 from app.services import products_admin as prod
 from app.services import vending_admin as vend
+from app.services.credential_file import credential_filename, credential_for_response
 from app.services.devices_admin import DeviceAdminError
 from app.services.image_convert import MAX_UPLOAD_BYTES
 from app.services.products_admin import ProductAdminError
@@ -175,6 +176,10 @@ def machine_create(
             "device_id": issued.device.device_id,
             "device_pk": issued.device.id,
             "device_key": issued.device_key,
+            "credential": credential_for_response(
+                request, "vending", issued.device.device_id, issued.device_key
+            ),
+            "credential_filename": credential_filename(issued.device.device_id),
             "heading": "Mesin vending terdaftar",
             "detail_url": f"/admin/vendings/{issued.device.id}",
         },
@@ -503,6 +508,8 @@ def machine_rotate_key(
             "device_id": device.device_id,
             "device_pk": device.id,
             "device_key": key,
+            "credential": credential_for_response(request, "vending", device.device_id, key),
+            "credential_filename": credential_filename(device.device_id),
             "heading": "Device Key baru",
             "detail_url": f"/admin/vendings/{device.id}",
         },
